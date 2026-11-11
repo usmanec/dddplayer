@@ -13,6 +13,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import top.rootu.dddplayer.logic.SkipSegmentsLogic
 import top.rootu.dddplayer.model.EndingOverlay
+import top.rootu.dddplayer.R
 import top.rootu.dddplayer.model.HistorySource
 import top.rootu.dddplayer.model.MediaItem
 import top.rootu.dddplayer.model.SkipSegment
@@ -86,7 +87,7 @@ object IntentUtils {
         val filename = resolveFileName(context, uri)
 
         if (title.isNullOrEmpty()) {
-            title = filename ?: uri.lastPathSegment ?: "Video"
+            title = filename ?: uri.lastPathSegment ?: context.getString(R.string.video_default_title)
         }
 
         val startPosition = getLongExtraCompat(extras, "position")
