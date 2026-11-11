@@ -303,7 +303,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     data class TrackCounts(val video: Int, val audio: Int, val subtitles: Int)
     private val _trackCounts = MutableLiveData<TrackCounts>()
     val trackCounts: LiveData<TrackCounts> = _trackCounts
-    private val _currentQualityName = MutableLiveData("Auto")
+    private val _currentQualityName = MutableLiveData(getString(R.string.quality_auto))
     val currentQualityName: LiveData<String> = _currentQualityName
 
     // Renderer Settings
@@ -892,6 +892,14 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
         if (trySwitchCdnHost(error, p)) return true
 
+        // Player fell behind the live window (e.g. after a long pause): jump to the live edge
+        if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
+            Log.w(TAG, "Behind live window. Jumping to the live edge...")
+            p.seekToDefaultPosition()
+            p.prepare()
+            return true
+        }
+
         // Перехват застрявшего HLS плейлиста
         if (cause is HlsPlaylistTracker.PlaylistStuckException) {
             Log.w(TAG, "HLS Playlist stuck. Forcing reload...")
@@ -924,7 +932,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 }
 
                 val currentIndex = p.currentMediaItemIndex
-                val currentPos = p.currentPosition // Сохраняем текущую точку
+                // Сохраняем текущую точку; эфир перезагружаем с края, старая позиция могла выйти из окна трансляции
+                val currentPos = if (p.isCurrentMediaItemLive) C.TIME_UNSET else p.currentPosition
 
                 // Собираем новый список MediaItem
                 val newItems = mutableListOf<Media3MediaItem>()
@@ -1125,11 +1134,14 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 _showInfoPanelEvent.value = Event(Unit)
             }
 
-            if (currentUri != null) {
-                val settingsKey = settingsKeyFor(currentItem, currentUri)!!
+            val loadingUri = currentUri
+            if (loadingUri != null) {
+                val settingsKey = settingsKeyFor(currentItem, loadingUri)!!
                 activeSettingsKey = settingsKey
                 viewModelScope.launch {
                     val saved = repository.getVideoSettings(settingsKey)
+                    // Another item started while reading DB: its own transition will load its settings
+                    if (loadingUri != currentUri) return@launch
                     if (saved != null) {
                         applySettings(saved)
                         // Сохраняем ID из базы как отложенные.
@@ -1145,9 +1157,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                         loadGlobalDefaults()
                     }
                     videoSettingsChecked = true
-                    // Дорожки могли прийти раньше настроек: применяем автовключение субтитров сейчас
-                    if (!subtitleResolved && repository.getSubtitleAutoMode() != SettingsRepository.SUB_AUTO_DEFAULT) {
-                        player?.let { updateTracksInfo(it.currentTracks) }
+                    // Дорожки могли прийти раньше настроек: применяем сохраненные дорожки
+                    // и автовключение субтитров сейчас
+                    val autoSubtitles = !subtitleResolved &&
+                        repository.getSubtitleAutoMode() != SettingsRepository.SUB_AUTO_DEFAULT
+                    val hasPendingTracks = pendingAudioId != null || pendingSubtitleId != null
+                    player?.currentTracks?.let { tracks ->
+                        if (autoSubtitles || (hasPendingTracks && !tracks.isEmpty)) updateTracksInfo(tracks)
                     }
                     val itemId = mediaItem?.mediaId
                     if (!isFirstItemLoaded || itemId != resumeCheckedItemId) {
@@ -2425,7 +2441,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         if (p.hasNextMediaItem()) {
             val nextIndex = p.nextMediaItemIndex
             val item = p.getMediaItemAt(nextIndex)
-            return item.mediaMetadata.title?.toString() ?: "Video ${nextIndex + 1}"
+            return item.mediaMetadata.title?.toString() ?: getString(R.string.video_number, nextIndex + 1)
         }
         return null
     }
@@ -2435,7 +2451,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         if (p.hasPreviousMediaItem()) {
             val prevIndex = p.previousMediaItemIndex
             val item = p.getMediaItemAt(prevIndex)
-            return item.mediaMetadata.title?.toString() ?: "Video ${prevIndex + 1}"
+            return item.mediaMetadata.title?.toString() ?: getString(R.string.video_number, prevIndex + 1)
         }
         return null
     }
@@ -2467,7 +2483,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         val index = playlist.indexOfFirst { it.uuid == playingId }
         if (index == -1) return
 
-        val name = fileName ?: uri.lastPathSegment ?: "Subtitles"
+        val name = fileName ?: uri.lastPathSegment ?: getString(R.string.setting_subtitles)
         val mimeType = MediaFormatHelper.getSubtitleMimeTypeByName(name)
         if (mimeType == null || mimeType == MimeTypes.TEXT_UNKNOWN) {
             _toastMessage.value = getString(R.string.subtitle_unsupported)
@@ -2779,7 +2795,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 }
             }
             p.trackSelectionParameters = builder.build()
-            _currentQualityName.value = option.name
+            _currentQualityName.value = if (option.isAuto) getString(R.string.quality_auto) else option.name
         }
     }
 
