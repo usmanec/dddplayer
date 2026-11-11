@@ -393,9 +393,28 @@ class SettingsRepositoryTest {
     }
 
     @Test
+    fun `speed passthrough mode defaults to ask and migrates the old switch`() {
+        assertEquals(SettingsRepository.SPEED_PT_ASK, repo().getSpeedPassthroughMode())
+        prefs.edit().clear().putBoolean("speed_passthrough_auto", true).commit()
+        resetSingletons()
+        assertEquals(SettingsRepository.SPEED_PT_DISABLE, repo().getSpeedPassthroughMode())
+        assertFalse(prefs.contains("speed_passthrough_auto"))
+    }
+
+    @Test
+    fun `only the decode mode restarts the player`() {
+        val repo = repo()
+        val before = repo.getHardSettingsSignature()
+        repo.setSpeedPassthroughMode(SettingsRepository.SPEED_PT_DISABLE)
+        assertEquals(before, repo.getHardSettingsSignature())
+        repo.setSpeedPassthroughMode(SettingsRepository.SPEED_PT_DECODE)
+        assertTrue(before != repo.getHardSettingsSignature())
+    }
+
+    @Test
     fun `smb servers live outside the backed up settings and old ones move there`() {
         val smbPrefs = context.getSharedPreferences(SettingsRepository.SMB_PREFS, Context.MODE_PRIVATE)
-        // Сохранено старой версией в global_prefs
+        // Saved by an older version in global_prefs
         prefs.edit().putString("smb_servers", """[{"id":"1","name":"NAS","address":"smb://nas/Video","user":"u","password":"p","domain":""}]""").commit()
         val repo = repo()
         assertEquals("p", repo.getSmbServers().single().password)
