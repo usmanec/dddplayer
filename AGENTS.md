@@ -57,7 +57,7 @@ app/src/main/java/top/rootu/dddplayer/
 ├── player/                     PlayerManager (ExoPlayer, OkHttp, sources, M3U probe),
 │                               NetworkBufferLoadControl, PrefetchingDataSource, ParsingDataSource
 ├── logic/                      Pure logic: M3uParser, TrackLogic, AnaglyphLogic, AudioMixerLogic,
-│                               Matroska/Mp4/UnifiedMetadataReader, SettingsMutator, StereoFormatLogic, DeviceInfoLogic,
+│                               Mp4/UnifiedMetadataReader, SettingsMutator, StereoFormatLogic, DeviceInfoLogic,
 │                               UpdateManager
 ├── renderer/                   StereoGLSurfaceView, StereoRenderer, ShaderSource (GLSL ES 2.0/3.0)
 ├── viewmodel/                  PlayerViewModel (the center of everything), AnaglyphDelegate, SettingsViewModel,
