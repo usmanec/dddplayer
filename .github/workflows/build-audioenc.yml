@@ -6,9 +6,10 @@ on:
   workflow_dispatch:
   # Ручной запуск доступен только для workflow из main, поэтому сборка идет и на push правок audioenc/
   push:
+    branches:
+      - "**"
     paths:
       - "audioenc/**"
-      - ".github/workflows/build-audioenc.yml"
 
 permissions:
   contents: write
@@ -19,7 +20,9 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
 
       - name: Install build tools
         run: |
@@ -35,7 +38,7 @@ jobs:
         run: ./audioenc/build_audioenc.sh "$NDK_PATH"
 
       - name: Upload libraries
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: libdddaudioenc
           path: app/src/main/jniLibs/
@@ -44,6 +47,22 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
           git add app/src/main/jniLibs
-          git commit -m "build(audio): rebuild libdddaudioenc (AC3/E-AC3 encoder)" || exit 0
-          git push
+
+          # Если изменений нет, завершаем шаг успешно
+          if git diff --cached --quiet; then
+            echo "Libraries have not changed. Nothing to commit."
+            exit 0
+          fi
+
+          git commit -m "build(audio): rebuild libdddaudioenc (AC3/E-AC3 encoder)"
+
+          # Получаем последние изменения удаленной ветки
+          git fetch origin "${GITHUB_REF_NAME}"
+
+          # Переносим наш коммит поверх последних изменений
+          git rebase "origin/${GITHUB_REF_NAME}"
+
+          # Отправляем обновленную ветку
+          git push origin "HEAD:${GITHUB_REF_NAME}"
