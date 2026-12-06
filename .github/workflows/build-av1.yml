@@ -6,9 +6,10 @@ name: Build AV1 decoder
 on:
   workflow_dispatch:
   push:
+    branches:
+      - "**"
     paths:
       - "av1/**"
-      - ".github/workflows/build-av1.yml"
 
 permissions:
   contents: write
