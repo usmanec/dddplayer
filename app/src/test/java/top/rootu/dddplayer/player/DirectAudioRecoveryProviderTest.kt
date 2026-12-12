@@ -153,7 +153,7 @@ class DirectAudioRecoveryProviderTest {
                     FakeAudioOutput { buf ->
                         if (failNextWrite) {
                             failNextWrite = false
-                            // Имитируем Media3: onRecoverableWriteError сбрасывает capabilities до PCM
+                            // Simulate Media3: onRecoverableWriteError drops capabilities to stereo PCM
                             d.supportsDirect = false
                             throw AudioOutput.WriteException(-6, true)
                         }
@@ -182,13 +182,13 @@ class DirectAudioRecoveryProviderTest {
         assertEquals(AudioOutputProvider.FORMAT_UNSUPPORTED, provider.getFormatSupport(ac3).supportLevel)
         assertEquals(1, scheduler.scheduled.size)
 
-        // Первая попытка через 500 мс: свежий провайдер и проба проходят
+        // First attempt at 500 ms: fresh delegate and AudioTrack probe succeed
         assertEquals(500L, scheduler.runNext())
         assertTrue(delegates[0].released)
         assertFalse(delegates[1].released)
         assertEquals(0, formatChanges)
 
-        // После короткой паузы на закрытие пробного трека уведомляем ExoPlayer
+        // After the settle delay for closing the probe track, notify ExoPlayer
         assertEquals(50L, scheduler.runNext())
         assertEquals(1, formatChanges)
         assertEquals(AudioOutputProvider.FORMAT_SUPPORTED_DIRECTLY, provider.getFormatSupport(ac3).supportLevel)
@@ -222,13 +222,13 @@ class DirectAudioRecoveryProviderTest {
             output.write(sampleBuffer(), 1, 0L)
         }
 
-        // Попытка #1: проба не прошла, временный провайдер освобожден, запланирован повтор
+        // Attempt #1: probe fails, temporary delegate is released, retry scheduled
         assertEquals(500L, scheduler.runNext())
         assertTrue(delegates[1].released)
         assertFalse(delegates[0].released)
         assertEquals(0, formatChanges)
 
-        // Попытка #2: проба прошла, провайдер заменен, уведомление отправлено
+        // Attempt #2: probe passes, delegate is swapped, listener notified
         assertEquals(1000L, scheduler.runNext())
         assertTrue(delegates[0].released)
         assertFalse(delegates[2].released)
@@ -328,25 +328,25 @@ class DirectAudioRecoveryProviderTest {
         provider.addListener { formatChanges++ }
         val ac3 = ac3FormatConfig()
 
-        // 1-й обрыв (старт видео с AFR) -> восстановление
+        // 1st death (initial AFR) -> recovers
         var output = provider.getAudioOutput(provider.getOutputConfig(ac3))
         shouldFail = true
         assertThrows(AudioOutput.WriteException::class.java) { output.write(sampleBuffer(), 1, 0L) }
         assertEquals(500L, scheduler.runNext())
         assertEquals(1, formatChanges)
 
-        // После восстановления звук играет (успешная запись сбрасывает счетчик попыток)
+        // Playback succeeds after recovery (resets retry counter)
         shouldFail = false
         output = provider.getAudioOutput(provider.getOutputConfig(ac3))
         assertTrue(output.write(sampleBuffer(), 1, 1000L))
 
-        // 2-й обрыв (например, возврат из глобальных настроек) -> снова восстанавливается с первой задержки
+        // 2nd death (e.g. returning from Global Settings) -> recovers again starting from the first delay
         shouldFail = true
         assertThrows(AudioOutput.WriteException::class.java) { output.write(sampleBuffer(), 1, 2000L) }
         assertEquals(500L, scheduler.runNext())
         assertEquals(2, formatChanges)
 
-        // Если после восстановления трек сразу падает без единой успешной записи — лимит не сбрасывается
+        // If the recovered track dies immediately without a successful write, retries stay capped
         output = provider.getAudioOutput(provider.getOutputConfig(ac3))
         assertThrows(AudioOutput.WriteException::class.java) { output.write(sampleBuffer(), 1, 3000L) }
         assertEquals(1000L, scheduler.runNext())

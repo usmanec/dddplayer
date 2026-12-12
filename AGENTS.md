@@ -117,7 +117,7 @@ In detail: [docs/en/architecture.md](docs/en/architecture.md), [docs/en/playback
 - **Documentation** exists in English (docs/en) and Russian (docs/ru); update both when you change one.
 - **Licenses:** a new library in the APK or code ported from another project is added
   to `OpenSourceLicenses` (the "App → Licenses" screen), and ported code also gets a link to the source in the file header.
-- **Code comments are written in Russian**, short and to the point, in the style of the surrounding code.
+- **Code comments are written in English**, short and to the point (older files may still have Russian comments; use English for all new and edited comments).
 - **Settings migrations:** if the meaning of a key changes, add a migration to `SettingsRepository`
   (example: `show_clock = false` turns into `clock_transparency = CLOCK_OFF`).
   Do not reuse an old key with a new meaning.

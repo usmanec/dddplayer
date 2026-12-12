@@ -3033,15 +3033,15 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    /** Возврат из фона или глобальных настроек: при повторном AFR страховка снова доступна. */
+    /** Returning from background or Global Settings: allow the AFR fallback check again. */
     fun resetAfrAudioRestart() {
         afrAudioRestartDone = false
     }
 
     /**
-     * Страховка на случай, если проброс ушел в декодер после AFR и восстановление на уровне
-     * [DirectAudioRecoveryProvider] не сработало (например, обрыва записи не было).
-     * [pauseMs] - пауза AFR: пока она идет, звук не пишется и обрыв еще не случился.
+     * Safety net in case passthrough drops to the decoder after AFR and [DirectAudioRecoveryProvider]
+     * did not recover it (e.g. no write error occurred).
+     * [pauseMs] is the AFR pause duration: audio is not written during the pause so the drop has not happened yet.
      */
     fun checkAudioAfterAfr(pauseMs: Int) {
         handler.removeCallbacks(afrAudioCheck)
