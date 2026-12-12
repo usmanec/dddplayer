@@ -3033,10 +3033,15 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    /** Возврат из фона или глобальных настроек: при повторном AFR страховка снова доступна. */
+    fun resetAfrAudioRestart() {
+        afrAudioRestartDone = false
+    }
+
     /**
-     * После смены частоты экрана проброс может уйти в декодер до пересоздания плеера (Amlogic).
+     * Страховка на случай, если проброс ушел в декодер после AFR и восстановление на уровне
+     * [DirectAudioRecoveryProvider] не сработало (например, обрыва записи не было).
      * [pauseMs] - пауза AFR: пока она идет, звук не пишется и обрыв еще не случился.
-     * shortcut: одна проверка через 6 с после паузы; если ТВ переключается дольше, звук останется как раньше.
      */
     fun checkAudioAfterAfr(pauseMs: Int) {
         handler.removeCallbacks(afrAudioCheck)
