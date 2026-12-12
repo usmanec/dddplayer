@@ -183,8 +183,8 @@ class PlayerManager(
     var isDirectAudioOutput = false
         private set
 
-    // Число активных AudioTrack: освобождение старого трека приходит асинхронно (с задержкой 20 мс)
-    // уже после открытия нового, поэтому isDirectAudioOutput сбрасываем только когда активных не осталось
+    // Active AudioTrack count: old track release arrives asynchronously (~20 ms delay) after the
+    // replacement track initializes, so only clear isDirectAudioOutput when none remain active.
     private var activeAudioTrackCount = 0
 
     // Что настройки разрешают пробрасывать; null - проброс выключен
@@ -563,8 +563,8 @@ class PlayerManager(
                 }
             }
 
-            // Стандартный Sink со своим провайдером выхода: восстановление проброса после обрыва AudioTrack (AFR)
-            // и обход холостого кручения потока AudioTrack на Android 6-7 (32 бита)
+            // Default sink with custom output provider: in-place passthrough recovery after AudioTrack
+            // death (AFR) and the Android 6-7 32-bit AudioTrackThread busy-spin workaround.
             override fun buildAudioSink(
                 context: Context,
                 enableFloatOutput: Boolean,

@@ -23,15 +23,16 @@ import androidx.media3.exoplayer.audio.ForwardingAudioOutput
 import java.nio.ByteBuffer
 
 /**
- * Восстановление проброса (bitstream) после обрыва AudioTrack при смене режима HDMI (AFR).
+ * Recovers bitstream passthrough after an AudioTrack dies during an HDMI mode switch (AFR).
  *
- * На части прошивок (например, Amlogic / Android 9) переключение частоты экрана закрывает активный
- * прямой поток AudioTrack, и write() возвращает ERROR_DEAD_OBJECT. В ответ AudioTrackAudioOutputProvider
- * сбрасывает audioCapabilities в стерео PCM и ждет нового события HDMI, которое эти прошивки не шлют.
+ * On some firmwares (e.g. Amlogic / Android 9), switching the display refresh rate closes the active
+ * direct AudioTrack so write() returns ERROR_DEAD_OBJECT. AudioTrackAudioOutputProvider then overrides
+ * audioCapabilities to stereo PCM and waits for a new HDMI event that these firmwares never send.
  *
- * Обертка отслеживает такой обрыв на не-PCM выходе, проверяет на свежем провайдере и короткой пробе
- * AudioTrack, что выход снова принимает битстрим, меняет провайдер и вызывает onFormatSupportChanged —
- * Media3 сам возвращает рендерер проброса на лету, без пересоздания плеера и буферизации видео.
+ * This wrapper catches recoverable WriteException on non-PCM outputs, verifies bitstream support and
+ * probes AudioTrack on a fresh delegate, swaps out the poisoned delegate, and notifies
+ * onFormatSupportChanged() so Media3 restores the passthrough renderer in-place without recreating
+ * ExoPlayer or rebuffering video.
  */
 @OptIn(UnstableApi::class)
 internal class DirectAudioRecoveryProvider @VisibleForTesting constructor(
@@ -74,8 +75,8 @@ internal class DirectAudioRecoveryProvider @VisibleForTesting constructor(
     override fun getAudioOutput(config: OutputConfig): AudioOutput {
         val output = delegate.getAudioOutput(config)
         if (Util.isEncodingLinearPcm(config.encoding)) return output
-        // Прямой выход открылся снова: отложенная проверка больше не нужна, но счетчик попыток
-        // сбросится только после первой успешной записи (защита от цикла на битом выходе).
+        // Direct output opened again: drop any pending retry, but keep the attempt count until the
+        // first successful write so a permanently broken output cannot loop forever.
         cancelPending()
         return DirectMonitoringAudioOutput(output)
     }
@@ -176,7 +177,7 @@ internal class DirectAudioRecoveryProvider @VisibleForTesting constructor(
             return
         }
 
-        // Проба прошла: меняем отравленный провайдер на свежий и просим ExoPlayer перевыбрать рендерер
+        // Probe passed: swap out the poisoned delegate and ask ExoPlayer to reselect the renderer.
         val old = delegate
         if (delegateListenerAttached) {
             old.removeListener(delegateListener)
@@ -238,9 +239,9 @@ internal class DirectAudioRecoveryProvider @VisibleForTesting constructor(
 
     companion object {
         private const val TAG = "DirectAudioRecovery"
-        // Первый опрос через 500 мс (как пауза переоткрытия в Vimu), дальше запас под медленные ТВ
+        // First probe after 500 ms (matching Vimu's reopen delay), with backoff for slower TVs.
         private val DEFAULT_RETRY_DELAYS_MS = longArrayOf(500L, 1000L, 2000L, 3000L)
-        // Короткая пауза после release() пробного трека, чтобы AudioFlinger успел закрыть DirectOutputThread
+        // Brief pause after probe track release() so AudioFlinger finishes closing DirectOutputThread.
         private const val SETTLE_DELAY_MS = 50L
 
         fun wrap(createDelegate: () -> AudioOutputProvider): AudioOutputProvider =
