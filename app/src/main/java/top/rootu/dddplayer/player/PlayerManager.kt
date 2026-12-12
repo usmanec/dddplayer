@@ -183,6 +183,10 @@ class PlayerManager(
     var isDirectAudioOutput = false
         private set
 
+    // Число активных AudioTrack: освобождение старого трека приходит асинхронно (с задержкой 20 мс)
+    // уже после открытия нового, поэтому isDirectAudioOutput сбрасываем только когда активных не осталось
+    private var activeAudioTrackCount = 0
+
     // Что настройки разрешают пробрасывать; null - проброс выключен
     private var passthroughPolicy: ((Format) -> Boolean)? = null
     // Звук идет через декодер (у рендерера проброса декодера нет)
@@ -559,17 +563,19 @@ class PlayerManager(
                 }
             }
 
-            // Android 6-7, 32 бита: стандартный Sink с выходом, где поток AudioTrack не крутится вхолостую
+            // Стандартный Sink со своим провайдером выхода: восстановление проброса после обрыва AudioTrack (AFR)
+            // и обход холостого кручения потока AudioTrack на Android 6-7 (32 бита)
             override fun buildAudioSink(
                 context: Context,
                 enableFloatOutput: Boolean,
                 enableAudioOutputPlaybackParams: Boolean
             ): AudioSink? =
-                if (!AudioTrackWakeFix.needed) super.buildAudioSink(context, enableFloatOutput, enableAudioOutputPlaybackParams)
-                else DefaultAudioSink.Builder(context)
+                DefaultAudioSink.Builder(context)
                     .setEnableFloatOutput(enableFloatOutput)
                     .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
-                    .setAudioOutputProvider(AudioTrackWakeFix.defaultProvider(context))
+                    .setAudioOutputProvider(
+                        DirectAudioRecoveryProvider.wrap { AudioTrackWakeFix.defaultProvider(context) }
+                    )
                     .build()
 
             override fun buildAudioRenderers(
@@ -628,15 +634,18 @@ class PlayerManager(
                         standardSize.coerceAtMost(256 * 1024) // 256КБ должно хватить
                     }
 
-                    val audioOutputProvider = AudioTrackAudioOutputProvider.Builder(appContext)
-                        .setAudioTrackBufferSizeProvider(bufferSizeProvider)
-                        .build()
-                    //~ Ограничиваем аудиобуффер, чтобы не упасть по памяти
-
                     val sinkBuilder = DefaultAudioSink.Builder(appContext)
                         .setEnableAudioOutputPlaybackParameters(true)
                         .setEnableFloatOutput(false) // Важно для стабильности Downmix на старых чипах
-                        .setAudioOutputProvider(AudioTrackWakeFix.wrap(audioOutputProvider)) // Ограничиваем аудиобуффер, чтобы не упасть по памяти
+                        .setAudioOutputProvider(
+                            DirectAudioRecoveryProvider.wrap {
+                                AudioTrackWakeFix.wrap(
+                                    AudioTrackAudioOutputProvider.Builder(appContext)
+                                        .setAudioTrackBufferSizeProvider(bufferSizeProvider)
+                                        .build()
+                                )
+                            }
+                        ) // Ограничиваем аудиобуффер, чтобы не упасть по памяти
 
                     val mixingProcessor = ChannelMixingAudioProcessor()
                     AudioMixerLogic.createMatrices(mixParams, channelsSetting, maxPcmChannels, upmix, generateLfe)
@@ -839,6 +848,7 @@ class PlayerManager(
                 // Если это PCM (16-bit, Float), значит плеер декодировал звук.
                 // Если это AC3, DTS и т.д., значит работает Passthrough.
                 // Несущая IEC 61937 учитывается как PCM 16 бит, поэтому спрашиваем и ее
+                activeAudioTrackCount++
                 isDirectAudioOutput = !Util.isEncodingLinearPcm(config.encoding) || iecSink?.isCarrierActive == true
                 if (isDirectAudioOutput) sawDirectAudio = true
                 // На несущей AudioTrack видит PCM 16 бит 7.1, а на ресивер уходит TrueHD или DTS-HD как есть
@@ -862,7 +872,8 @@ class PlayerManager(
                 eventTime: AnalyticsListener.EventTime,
                 config: AudioSink.AudioTrackConfig
             ) {
-                isDirectAudioOutput = false
+                activeAudioTrackCount = (activeAudioTrackCount - 1).coerceAtLeast(0)
+                if (activeAudioTrackCount == 0) isDirectAudioOutput = false
             }
 
             // Для диагностики пропадающего звука: плеер приглушен потерей аудиофокуса (звонок, другое приложение)
@@ -1309,6 +1320,8 @@ class PlayerManager(
     }
 
     fun releasePlayer(isFinalRelease: Boolean = false, saveState: Boolean = true) {
+        activeAudioTrackCount = 0
+        isDirectAudioOutput = false
         audioDecoderActive = false
         sawDirectAudio = false
         audioRouteWatcher.stop()

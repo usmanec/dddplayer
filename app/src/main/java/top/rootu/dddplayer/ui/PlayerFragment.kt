@@ -2307,6 +2307,7 @@ class PlayerFragment : Fragment(), OnSurfaceReadyListener {
 
     override fun onStart() {
         super.onStart()
+        viewModel.resetAfrAudioRestart()
         // Возобновляем, только если видео играло при уходе с экрана (или это новый плейлист).
         // Пауза снимается в onStop, а не в onPause, чтобы видео продолжало играть в PiP.
         // Плеер остановлен в onStop ради HDMI-выхода: готовим заново с той же позиции
