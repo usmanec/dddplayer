@@ -10,12 +10,10 @@
     <string name="track_unknown">Unknown</string>
     <string name="percent_100" translatable="false">100%</string>
     <string name="pic">picture</string>
-    <string name="develop_tost">Sorry, this is still in development.</string>
 
     <!-- Player Screen -->
     <string name="seek_delta_format" translatable="false">%1$s %2$s</string>
     <string name="percentage_int_format" translatable="false">%d%%</string>
-    <string name="fps_counter_format" translatable="false">FPS: %d</string>
     <string name="audio_badge_format" translatable="false">%1$s > %2$s</string>
     <string name="time_ends_at">Ends at %s</string>
     <string name="top_panel_help_text">▲▼ select • OK save • BACK cancel</string>
@@ -137,7 +135,6 @@
 
     <!-- Global Settings -->
     <string name="pref_title">Global settings</string>
-    <string name="pref_title_desc">Global player parameters</string>
     <string name="close_settings">Close settings</string>
     <string name="exit">Exit</string>
     <string name="pref_general_header">Playback</string>
@@ -189,12 +186,10 @@
     <string name="pref_audio_boost">Volume Boost</string>
     <string name="pref_audio_boost_desc">Useful for quiet movies. The main goal is to make quiet sounds louder without causing hard clipping (distortion) at peaks.</string>
     <string name="loudness_boost_format" translatable="false">+%d dB</string>
-    <string name="pref_sec_lang_and_sub">Language &amp; Subtitles</string>
     <string name="pref_language_audio">Default Audio Track</string>
     <string name="pref_language_audio_desc">Preferred track when starting a video</string>
     <string name="pref_language_track_default">Default (from file)</string>
     <string name="pref_language_track_device">Device languages</string>
-    <string name="language_code_format" translatable="false">%1$s (%2$s)</string>
     <string name="pref_sub_lang_default">Default Subtitle Language</string>
     <string name="pref_sub_lang_default_desc">Preferred subtitles (if available)</string>
     <string name="pref_subtitle_auto">Auto-enable subtitles</string>
@@ -203,7 +198,6 @@
     <string name="sub_auto_off">Off</string>
     <string name="sub_auto_forced">Forced only</string>
     <string name="sub_auto_full">Full</string>
-    <string name="pref_calibration_3d">3D Calibration</string>
     <string name="pref_cardboard_vr">Cardboard VR Setup</string>
     <string name="pref_cardboard_vr_desc">Wizard for lens, zoom, and IPD settings</string>
     <string name="pref_anaglyph">Anaglyph Setup</string>
@@ -211,7 +205,6 @@
     <string name="pref_sec_app">Application</string>
     <string name="pref_app_language" translatable="false">Application Language</string>
     <string name="pref_app_language_desc">Change app language. Restart required.</string>
-    <string name="pref_language_dialog_title" translatable="false">Language</string>
     <string name="pref_language_system">System Default</string>
     <string name="pref_up_action">\'Up\' Button Action</string>
     <string name="pref_up_action_desc">What to open when pressing \'Up\' in the player</string>
@@ -246,9 +239,6 @@
     <string name="button_label_quality">Video quality</string>
     <string name="button_label_audio">Audio track</string>
     <string name="button_label_subtitles">Subtitles</string>
-    <string name="next_video">Next: %s</string>
-    <string name="prev_video">Prev: %s</string>
-    <string name="release_to_switch">Release to switch</string>
     <string name="action_exit">Exit</string>
     <string name="swipe_pull_next">Pull to switch</string>
     <string name="swipe_pull_exit">Pull to exit</string>
@@ -420,7 +410,6 @@
     <string name="wizard_controls_adjust">“Adjust” or OK hides the instructions. Then ◀ ▶ change the value, OK or Back show the instructions again.</string>
     <string name="wizard_controls_params">▲ ▼ select the parameter</string>
     <string name="wizard_controls_touch">Touch: left/right side changes the value, center shows the instructions, swipe up/down selects the parameter</string>
-    <string name="wizard_controls_simple">“Next” goes to the next step, “Back” to the previous one</string>
     <string name="wizard_param_separation">Screen separation</string>
     <string name="wizard_param_scale">Scale</string>
     <string name="wizard_param_glasses">Glasses</string>
@@ -628,8 +617,10 @@
     <string name="session_speed_message">Audio goes to the receiver as a bitstream (passthrough or AC3/E-AC3), and a bitstream cannot be played faster or slower. To change the speed, passthrough is turned off until you leave the player and the audio is converted to stereo (PCM 2.0). Cancel keeps 1.00x.</string>
     <string name="session_zoom_title">Zoom and tunneling</string>
     <string name="session_zoom_message">Video goes through tunneling: the system draws the frame by itself and custom zoom does not apply. To zoom, tunneling is turned off until you leave the player (the player restarts from the same position). Cancel keeps the previous mode.</string>
-    <string name="pref_speed_passthrough_auto">Change speed without asking</string>
-    <string name="pref_speed_passthrough_auto_desc">Off: ask first. On: changing the speed during passthrough or AC3/E-AC3 output turns passthrough off until you leave the player, and the audio is converted to stereo (PCM 2.0)</string>
+    <string name="pref_speed_channels">Channels when sped up</string>
+    <string name="pref_speed_channels_desc">A bitstream (passthrough, AC3/E-AC3) cannot be played faster or slower, so when sped up the audio goes out as PCM. Multichannel PCM is not supported by every device (on optical and ARC it may not be heard), so stereo is the default. Without the built-in decoder the player asks whether to turn passthrough off instead</string>
+    <string name="speed_channels_stereo">Stereo</string>
+    <string name="speed_channels_source">As in the source</string>
     <string name="pref_zoom_tunneling_auto">Zoom without asking</string>
     <string name="pref_zoom_tunneling_auto_desc">Off: ask first. On: custom zoom turns tunneling off until you leave the player (the player restarts from the same position)</string>
     <string name="pref_next_segment_key">Button: next segment</string>
@@ -707,4 +698,10 @@
     <string name="torbox_status_preparing">TorBox: preparing files…</string>
     <string name="torbox_status_downloading">TorBox: downloading %1$d%%…</string>
     <string name="torbox_status_added_downloading">Torrent added to TorBox and still downloading (%1$d%%). Open it from TorBox on the home screen once ready.</string>
+    <string name="quality_auto">Auto</string>
+    <string name="video_number">Video %1$d</string>
+    <string name="video_default_title">Video</string>
+    <string name="track_number">Track %1$d</string>
+    <string name="storage_permission_denied">Storage permission denied. Some files may not play.</string>
+    <string name="update_no_changelog">No changelog provided.</string>
 </resources>

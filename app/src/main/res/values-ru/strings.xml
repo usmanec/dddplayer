@@ -11,7 +11,6 @@
     <string name="track_off">Выкл.</string>
     <string name="track_unknown">Неизвестно</string>
     <string name="pic">картинка</string>
-    <string name="develop_tost">Извините, это всё ещё в разработке.</string>
 
     <!-- ==================================================== -->
     <!-- Экран плеера (OSD, меню, сообщения)                  -->
@@ -132,7 +131,6 @@
     <!-- Экран глобальных настроек (GlobalSettingsActivity)   -->
     <!-- ==================================================== -->
     <string name="pref_title">Глобальные настройки</string>
-    <string name="pref_title_desc">Глобальные параметры плеера</string>
     <string name="close_settings">Закрыть настройки</string>
     <string name="exit">Выход</string>
     <string name="pref_general_header">Воспроизведение</string>
@@ -183,7 +181,6 @@
     <string name="pref_skip_silence_off">Воспроизводить как есть</string>
     <string name="pref_audio_boost">Усиление громкости (Boost)</string>
     <string name="pref_audio_boost_desc">Полезно для тихих фильмов. Главная цель — сделать тихий звук громче, не вызывая жесткого клиппинга (хрипа) на пиках.</string>
-    <string name="pref_sec_lang_and_sub">Язык и Субтитры</string>
     <string name="pref_language_audio">Звуковая дорожка по умолчанию</string>
     <string name="pref_language_audio_desc">Предпочитаемая дорожка при старте видео</string>
     <string name="pref_language_track_default">По умолчанию (из файла)</string>
@@ -196,7 +193,6 @@
     <string name="sub_auto_off">Нет</string>
     <string name="sub_auto_forced">Только форсированные</string>
     <string name="sub_auto_full">Полные</string>
-    <string name="pref_calibration_3d">Калибровка 3D</string>
     <string name="pref_cardboard_vr">Настройка Cardboard VR</string>
     <string name="pref_cardboard_vr_desc">Мастер настройки линз, масштаба и IPD</string>
     <string name="pref_anaglyph">Настройка Анаглифа</string>
@@ -236,9 +232,6 @@
     <string name="button_label_quality">Качество видео</string>
     <string name="button_label_audio">Аудиодорожка</string>
     <string name="button_label_subtitles">Субтитры</string>
-    <string name="next_video">След: %s</string>
-    <string name="prev_video">Пред: %s</string>
-    <string name="release_to_switch">Отпустите для переключения</string>
     <string name="action_exit">Выход</string>
     <string name="swipe_pull_next">Тяните для переключения</string>
     <string name="swipe_pull_exit">Тяните для выхода</string>
@@ -417,7 +410,6 @@
     <string name="wizard_controls_adjust">«Настроить» или OK — скрыть инструкцию. Затем ◀ ▶ меняют значение, OK или Назад — снова инструкция.</string>
     <string name="wizard_controls_params">▲ ▼ — выбрать параметр</string>
     <string name="wizard_controls_touch">Касание: слева/справа — изменить значение, в центре — инструкция, свайп вверх/вниз — другой параметр</string>
-    <string name="wizard_controls_simple">«Далее» — следующий шаг, «Назад» — предыдущий</string>
     <string name="wizard_param_separation">Разнос экранов</string>
     <string name="wizard_param_scale">Масштаб</string>
     <string name="wizard_param_glasses">Очки</string>
@@ -625,8 +617,10 @@
     <string name="session_speed_message">Звук идет на ресивер битстримом (проброс или AC3/E-AC3), а битстрим нельзя ускорить или замедлить. Чтобы сменить скорость, проброс выключится до выхода из плеера, а звук будет преобразован в стерео (PCM 2.0). Отмена оставит 1.00x.</string>
     <string name="session_zoom_title">Масштаб и туннелирование</string>
     <string name="session_zoom_message">Видео идет через туннелирование: кадр выводит сама система, и ручное увеличение не применяется. Чтобы масштаб заработал, туннелирование выключится до выхода из плеера (плеер перезапустится с того же места). Отмена вернет прежний режим.</string>
-    <string name="pref_speed_passthrough_auto">Менять скорость без вопроса</string>
-    <string name="pref_speed_passthrough_auto_desc">Выкл: спрашивать. Вкл: смена скорости при пробросе или выводе в AC3/E-AC3 сразу выключает проброс до выхода из плеера, звук преобразуется в стерео (PCM 2.0)</string>
+    <string name="pref_speed_channels">Каналы при ускорении</string>
+    <string name="pref_speed_channels_desc">Битстрим (проброс, AC3/E-AC3) нельзя ускорить или замедлить, поэтому при ускорении звук идет в PCM. Многоканальный PCM поддерживают не все устройства (на оптике и ARC его может быть не слышно), поэтому по умолчанию стерео. Без встроенного декодера вместо этого плеер спросит, выключить ли проброс</string>
+    <string name="speed_channels_stereo">Стерео</string>
+    <string name="speed_channels_source">Как в источнике</string>
     <string name="pref_zoom_tunneling_auto">Масштабировать без вопроса</string>
     <string name="pref_zoom_tunneling_auto_desc">Выкл: спрашивать. Вкл: ручное увеличение сразу выключает туннелирование до выхода из плеера (плеер перезапустится с того же места)</string>
     <string name="pref_next_segment_key">Кнопка: следующий сегмент</string>
@@ -704,4 +698,10 @@
     <string name="torbox_status_preparing">TorBox: подготовка файлов…</string>
     <string name="torbox_status_downloading">TorBox: загрузка %1$d%%…</string>
     <string name="torbox_status_added_downloading">Раздача добавлена в TorBox и ещё загружается (%1$d%%). Откройте её в разделе TorBox на главном экране, когда будет готова.</string>
+    <string name="quality_auto">Авто</string>
+    <string name="video_number">Видео %1$d</string>
+    <string name="video_default_title">Видео</string>
+    <string name="track_number">Дорожка %1$d</string>
+    <string name="storage_permission_denied">Нет доступа к хранилищу. Некоторые файлы могут не открыться.</string>
+    <string name="update_no_changelog">Список изменений не предоставлен.</string>
 </resources>

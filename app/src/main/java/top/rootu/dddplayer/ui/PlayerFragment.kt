@@ -41,6 +41,7 @@ import androidx.core.widget.TextViewCompat
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
 import androidx.fragment.app.viewModels
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.C
 import androidx.media3.common.Player
@@ -120,6 +121,17 @@ class PlayerFragment : Fragment(), OnSurfaceReadyListener {
     // Жесты
     private lateinit var gestureDetector: GestureDetector
     private lateinit var touchHandler: PlayerTouchHandler
+
+    // Пауза на время переключения режима экрана (AFR). Возобновляем только паузу, которую поставили сами
+    private val afrResumeHandler = Handler(Looper.getMainLooper())
+    private var afrPausedPlayback = false
+    private val afrResumeRunnable = Runnable {
+        if (afrPausedPlayback) {
+            afrPausedPlayback = false
+            // Под диалогом "Продолжить просмотр?" видео не запускаем: его запустит ответ пользователя
+            if (viewModel.showResumeDialogEvent.value == null) viewModel.player?.playWhenReady = true
+        }
+    }
 
     // Накопление перемотки по двойному тапу
     private var doubleTapSeekSeconds = 0
@@ -585,8 +597,8 @@ class PlayerFragment : Fragment(), OnSurfaceReadyListener {
 
                 ui.animatePlaylistSwipeConfirm(isNext) {
                     if (currentSwipeIsExit) {
-                        // Логика выхода
-                        requireActivity().finish()
+                        // Логика выхода (к концу анимации фрагмент может быть уже отсоединен)
+                        activity?.finish()
                     } else {
                         // Переключение трека
                         val liveTarget = if (viewModel.isOverallLiveMode()) {
@@ -1803,11 +1815,21 @@ class PlayerFragment : Fragment(), OnSurfaceReadyListener {
                 afrHelper.setListener(object : DisplaySyncHelper.AutoFrameRateListener {
                     override fun onModeStart(newMode: DisplayHolder.Mode?) {
                         val pauseMs = settingsRepo.getAfrPauseMs()
-                        if (pauseMs > 0) {
-                            viewModel.player?.playWhenReady = false
-                            Handler(Looper.getMainLooper()).postDelayed({
-                                viewModel.player?.playWhenReady = true
-                            }, pauseMs.toLong())
+                        val player = viewModel.player
+                        // Видео на паузе (пользователь, диалог продолжения, уход с экрана) не трогаем
+                        if (pauseMs > 0 && player != null && (player.playWhenReady || afrPausedPlayback)) {
+                            afrPausedPlayback = true
+                            player.playWhenReady = false
+                            afrResumeHandler.removeCallbacks(afrResumeRunnable)
+                            afrResumeHandler.postDelayed(afrResumeRunnable, pauseMs.toLong())
+                        }
+                    }
+                    // HDMI после смены режима согласуется заново: битстрим-выход, открытый до этого,
+                    // на части устройств молчит (issue #42), пересоздаем его. Возврат исходного режима
+                    // при закрытии плеера не в счет
+                    override fun onModeApplied(newMode: DisplayHolder.Mode?) {
+                        if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                            viewModel.refreshDirectAudioOutput("display mode switched (AFR)")
                         }
                     }
                     override fun onModeError(newMode: DisplayHolder.Mode?) {}
@@ -1871,6 +1893,8 @@ class PlayerFragment : Fragment(), OnSurfaceReadyListener {
         dialog.findViewById<TextView>(R.id.prompt_title).setText(title)
         dialog.findViewById<TextView>(R.id.prompt_message).setText(message)
         val dontAsk = dialog.findViewById<CheckBox>(R.id.prompt_dont_ask)
+        // "Больше не показывать" есть только у вопроса о туннелировании: у вопроса о скорости настройки нет
+        dontAsk.isVisible = prompt != SessionPrompt.SPEED_BITSTREAM
         val btnOk = dialog.findViewById<Button>(R.id.btn_prompt_ok)
         var answered = false
         fun answer(accept: Boolean) {
@@ -2180,7 +2204,7 @@ class PlayerFragment : Fragment(), OnSurfaceReadyListener {
 
         val wrapper = ContextThemeWrapper(context, R.style.DarkPopupContext)
         val popup = PopupMenu(wrapper, ui.buttonQuality)
-        options.forEachIndexed { index, option -> popup.menu.add(0, index, 0, option.name) }
+        options.forEachIndexed { index, option -> popup.menu.add(0, index, 0, if (option.isAuto) getString(R.string.quality_auto) else option.name) }
         popup.setOnMenuItemClickListener { item ->
             viewModel.setVideoQuality(options[item.itemId])
             true
@@ -2347,8 +2371,12 @@ class PlayerFragment : Fragment(), OnSurfaceReadyListener {
 
     override fun onStop() {
         viewModel.pauseDirectAudioRecovery()
+        // Cancel delayed AFR resume when leaving the screen so playback does not start in background
+        val pausedByAfr = afrPausedPlayback
+        afrPausedPlayback = false
+        afrResumeHandler.removeCallbacks(afrResumeRunnable)
         viewModel.player?.let { player ->
-            viewModel.resumePlayWhenReady = player.playWhenReady
+            viewModel.resumePlayWhenReady = player.playWhenReady || pausedByAfr
             player.pause()
             // Release the exclusive HDMI bitstream output while in background so another player
             // (e.g. launched from Lampa) does not hit an AudioTrack init error. Also stop if
@@ -2391,6 +2419,8 @@ class PlayerFragment : Fragment(), OnSurfaceReadyListener {
         timerController.cleanup()
         inputHandler.cleanup()
         doubleTapResetHandler.removeCallbacksAndMessages(null)
+        afrResumeHandler.removeCallbacksAndMessages(null)
+        afrPausedPlayback = false
 
         // Освобождаем GL ресурсы
         stereoRenderer?.release()

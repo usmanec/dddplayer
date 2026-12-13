@@ -18,7 +18,9 @@ import androidx.media3.common.Format
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.ChannelMixingAudioProcessor
 import androidx.media3.common.util.Util
 import androidx.media3.datasource.DataSpec
@@ -74,6 +76,7 @@ import top.rootu.dddplayer.App.Companion.USER_AGENT
 import top.rootu.dddplayer.R
 import top.rootu.dddplayer.data.SettingsRepository
 import top.rootu.dddplayer.model.TorrentHistoryEntry
+import top.rootu.dddplayer.logic.AudioBufferLogic
 import top.rootu.dddplayer.logic.AudioMixerLogic
 import top.rootu.dddplayer.logic.AudioPassthroughLogic
 import top.rootu.dddplayer.logic.DolbyVisionLogic
@@ -152,6 +155,19 @@ class PlayerManager(
      */
     var bitstreamDisabledForSession = false
 
+    // Скорость, выбранная пользователем (PlayerViewModel, MediaSession), без поправок LivePlaybackSpeedControl:
+    // по ней звук уходит с несущей IEC на декодер и обратно (в эфире скорость часов сама ходит около 1x)
+    @Volatile
+    var requestedSpeed = 1f
+
+    /**
+     * Смену скорости при битстриме берет на себя SpeedDecodeSink: звук декодируется и ускоряется сам
+     * (число каналов - настройка "Каналы при ускорении"), вопрос о выключении проброса не нужен.
+     */
+    @Volatile
+    var speedDecodeActive = false
+        private set
+
     // Bluetooth после звонка или голосового ассистента: пересоздаем аудиовыход, см. AudioRouteWatcher
     private val audioRouteWatcher = AudioRouteWatcher(appContext) { refreshAudioOutput("voice mode ended") }
     private val audioRefreshHandler = Handler(android.os.Looper.getMainLooper())
@@ -173,9 +189,9 @@ class PlayerManager(
     // Подмена звука на участке видео (эндинг) для элементов с X-DDD-Audio-Overlay
     private var audioOverlay: AudioOverlay? = null
 
+    // Метаданные дорожек по URI файла (у каждого элемента плейлиста свои).
     // Пишется из IO-потока парсера, читается из потоков загрузки и главного потока
-    @Volatile
-    private var currentTrackInfo: Map<Int, UnifiedMetadataReader.TrackInfo> = emptyMap()
+    private val trackInfoByUri = ConcurrentHashMap<String, Map<Int, UnifiedMetadataReader.TrackInfo>>()
     var onMetadataAvailable: (() -> Unit)? = null
     var onPlayerCreated: ((ExoPlayer) -> Unit)? = null
     var onVideoFormatChanged: ((Format) -> Unit)? = null
@@ -214,6 +230,7 @@ class PlayerManager(
      */
     fun isPassthroughLostToDecoder(): Boolean {
         val format = exoPlayer?.audioFormat ?: return false
+        if (speedDecodeActive && requestedSpeed != 1f) return false
         if (!audioDecoderActive || isDirectAudioOutput || !sawDirectAudio) return false
         return passthroughPolicy?.invoke(format) == true
     }
@@ -320,11 +337,11 @@ class PlayerManager(
             upstreamFactory = ResolvingDataSource.Factory(prefetchingDataSourceFactory) { dataSpec ->
                 resolveTorBoxDataSpec(dataSpec).withAdditionalHeaders(itemHeaders)
             },
-            onMetadataParsed = { metadataMap ->
-                currentTrackInfo = metadataMap
+            onMetadataParsed = { uri, metadataMap ->
+                trackInfoByUri[uri.toString()] = metadataMap
                 onMetadataAvailable?.invoke()
             },
-            isMetadataParsed = { currentTrackInfo.isNotEmpty() }
+            isMetadataParsed = { uri -> trackInfoByUri.containsKey(uri.toString()) }
         )
     }
 
@@ -641,7 +658,15 @@ class PlayerManager(
                 val upmix = config.upmix
                 // LFE из других каналов - часть апмикса
                 val generateLfe = config.generateLfe
-                // Проброс выключен на сеанс (смена скорости): звук сводится в стерео. Многоканальный PCM
+                // Смена скорости при битстриме: на время ускорения звук декодируется (SpeedDecodeSink), на 1x снова
+                // проброс. Только с встроенным декодером: без него DTS на части устройств декодировать нечем
+                // (тогда работает вопрос о выключении проброса)
+                val speedDecode = passthrough && config.decoderPriority != DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF
+                speedDecodeActive = speedDecode
+                // Многоканальный PCM проходит не по всякому выходу: на время ускорения звук сводится в стерео
+                val speedMixer = if (speedDecode && settingsRepo.getSpeedChannelsMode() == SettingsRepository.SPEED_CHANNELS_STEREO)
+                    SpeedStereoMixer(mixParams) { requestedSpeed } else null
+                // Проброс выключен на сеанс (вопрос при смене скорости): звук сводится в стерео. Многоканальный PCM
                 // по оптике и ARC не проходит, а ради ускоренного просмотра стерео достаточно
                 val maxPcmChannels = if (bitstreamDisabledForSession) 2 else 8
                 // "Как в источнике" не расширяется, апмикс работает только с выбранной раскладкой
@@ -666,7 +691,8 @@ class PlayerManager(
                                 speed
                             )
 
-                        standardSize.coerceAtMost(256 * 1024) // 256КБ должно хватить
+                        // 256КБ должно хватить; потолок - целое число кадров, иначе AudioTrack отклонит буфер
+                        AudioBufferLogic.capToWholeFrames(standardSize, pcmFrameSize)
                     }
 
                     val sinkBuilder = DefaultAudioSink.Builder(appContext)
@@ -693,25 +719,43 @@ class PlayerManager(
                     // Созданный LFE - через ФНЧ 120 Гц после микшера, в конце мягкий ограничитель
                     // (усиление голоса и уровень даунмикса могут перегрузить канал)
                     // Микшер считает во float (без обрезки), ограничитель возвращает 16 бит
-                    val processors = if (generateLfe) {
-                        val probe = LfeLowPassAudioProcessor.Probe()
-                        arrayOf(
-                            SoftLimitAudioProcessor.ToFloat(), probe, mixingProcessor,
-                            LfeLowPassAudioProcessor(probe, channelsSetting, maxPcmChannels), SoftLimitAudioProcessor()
-                        )
-                    } else {
-                        arrayOf(SoftLimitAudioProcessor.ToFloat(), mixingProcessor, SoftLimitAudioProcessor())
-                    }
+                    // Сведение в стерео на ускорении - после микшера, перед ограничителем
+                    val processors = buildList<AudioProcessor> {
+                        add(SoftLimitAudioProcessor.ToFloat())
+                        if (generateLfe) {
+                            val probe = LfeLowPassAudioProcessor.Probe()
+                            add(probe)
+                            add(mixingProcessor)
+                            add(LfeLowPassAudioProcessor(probe, channelsSetting, maxPcmChannels))
+                        } else {
+                            add(mixingProcessor)
+                        }
+                        speedMixer?.let { add(it) }
+                        add(SoftLimitAudioProcessor())
+                    }.toTypedArray()
                     sinkBuilder.setAudioProcessorChain(
                         DefaultAudioSink.DefaultAudioProcessorChain(*processors)
                     )
 
                     sinkBuilder.build()
+                } else if (speedMixer != null) {
+                    // Standard sink with stereo downmix during speed-up, in-place passthrough recovery,
+                    // and the Android 6-7 32-bit AudioTrackThread busy-spin workaround.
+                    DefaultAudioSink.Builder(appContext)
+                        .setAudioProcessors(arrayOf<AudioProcessor>(speedMixer))
+                        .setAudioOutputProvider(
+                            DirectAudioRecoveryProvider.wrap(
+                                context = appContext,
+                                createDelegate = { AudioTrackWakeFix.defaultProvider(context) },
+                                onLog = { msg -> debugLog?.logEvent("DirectAudioRecovery: $msg") }
+                            ).also { directAudioRecoveryProviders.add(it) }
+                        )
+                        .build()
                 } else {
                     audioSink
                 }
                 // DTS-HD MA и TrueHD через несущую IEC 61937 - часть проброса
-                val iec = if (passthrough && config.hdAudioIec) IecCarrierOutput.wrap(appContext, baseSink) else null
+                val iec = if (passthrough && config.hdAudioIec) IecCarrierOutput.wrap(appContext, baseSink) { requestedSpeed } else null
                 iecSink = iec
                 // Декодированный звук -> AC3/E-AC3 для проброса, тем же микшером. Снаружи микшера PCM:
                 // берет звук до его процессоров
@@ -724,18 +768,21 @@ class PlayerManager(
                             mixParams = mixParams,
                             upmix = upmix,
                             generateLfe = generateLfe
-                        )
+                        ),
+                        // На ускоренном звуке кодировщик уступает PCM: закодированный битстрим не ускорить
+                        if (speedDecode) ({ requestedSpeed }) else null
                     )
                 } else null
                 transcodingSink = transcoder
                 // Снаружи всего - выбор, какой сжатый звук пробрасывать; остальное декодируется
-                // Один общий sink на все аудиорендереры (проброс, MediaCodec, FFmpeg); снаружи него - задержка звука
                 val policy = { format: Format ->
                     AudioPassthroughLogic.isAllowed(format.sampleMimeType, passthrough, passthroughFormats)
                 }
                 passthroughPolicy = if (passthrough) policy else null
                 val policySink = PassthroughPolicySink(transcoder ?: iec ?: baseSink, policy)
-                val finalSink = DelayedAudioSink(policySink).also {
+                // Decode bitstream to PCM while speed != 1x, return to passthrough at 1x
+                val speedSink = if (speedDecode) SpeedDecodeSink(policySink, { requestedSpeed }, iec, transcoder) else policySink
+                val finalSink = DelayedAudioSink(speedSink).also {
                     it.delayUs = audioDelayMs * 1000L
                     audioSinks.add(it)
                 }
@@ -836,6 +883,17 @@ class PlayerManager(
                 // ID уникален в процессе: при открытии файла из другого приложения новый экран плеера создает
                 // сессию раньше, чем старый освободит свою, и одинаковый ID ("") дал бы IllegalStateException
                 val sessionPlayer = object : ForwardingPlayer(player) {
+                    // Скорость от внешнего контроллера - тоже выбор пользователя, Sink'и должны о нем знать
+                    override fun setPlaybackSpeed(speed: Float) {
+                        requestedSpeed = speed
+                        super.setPlaybackSpeed(speed)
+                    }
+
+                    override fun setPlaybackParameters(playbackParameters: PlaybackParameters) {
+                        requestedSpeed = playbackParameters.speed
+                        super.setPlaybackParameters(playbackParameters)
+                    }
+
                     override fun stop() {
                         onStopRequested?.invoke() ?: super.stop()
                     }
@@ -1451,7 +1509,7 @@ class PlayerManager(
     }
 
     fun loadPlaylist(items: List<MediaItem>, startIndex: Int, startPosMs: Long = 0) {
-        currentTrackInfo = emptyMap()
+        trackInfoByUri.clear()
         resolvedMediaTypes.clear() // Очищаем кэш типов при новой загрузке
         resolvedMediaTypes.putAll(probedMediaTypes)
         probedMediaTypes.clear()
@@ -1514,6 +1572,14 @@ class PlayerManager(
         }, AUDIO_REFRESH_DELAY_MS)
     }
 
+    /**
+     * Экран сменил режим (AFR), HDMI согласовался заново. Битстрим-выход, открытый до этого, на части
+     * устройств после смены режима молчит (issue #42): пересоздаем его. Декодированный PCM не трогаем.
+     */
+    fun refreshDirectAudioOutput(reason: String) {
+        if (isDirectAudioOutput) refreshAudioOutput(reason)
+    }
+
     fun releasePlayer(isFinalRelease: Boolean = false, saveState: Boolean = true) {
         activeAudioTrackCount = 0
         isDirectAudioOutput = false
@@ -1552,10 +1618,16 @@ class PlayerManager(
             onVideoFormatChanged = null
             onAudioOutputFormatChanged = null
             onTunnelingChanged = null
+            onStopRequested = null
+            iecSink = null
         }
     }
 
-    fun getTrackMetadata(): Map<Int, UnifiedMetadataReader.TrackInfo> = currentTrackInfo
+    /** Метаданные дорожек текущего видео (вызывать из главного потока). */
+    fun getTrackMetadata(): Map<Int, UnifiedMetadataReader.TrackInfo> {
+        val uri = exoPlayer?.currentMediaItem?.localConfiguration?.uri ?: return emptyMap()
+        return trackInfoByUri[uri.toString()].orEmpty()
+    }
 
     /**
      * Заполненность буфера (0-100) по объему, если для текущего сетевого видео задан размер в МБ.

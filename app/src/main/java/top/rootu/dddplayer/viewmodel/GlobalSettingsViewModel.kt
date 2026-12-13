@@ -78,9 +78,10 @@ class GlobalSettingsViewModel(application: Application) : AndroidViewModel(appli
     val isAudioUpmixEnabled: LiveData<Boolean> = _isAudioUpmixEnabled
     private val _isAudioGenerateLfeEnabled = MutableLiveData(repository.isAudioGenerateLfeEnabled())
     val isAudioGenerateLfeEnabled: LiveData<Boolean> = _isAudioGenerateLfeEnabled
+    // Каналы звука при ускорении (SPEED_CHANNELS_*)
+    private val _speedChannelsMode = MutableLiveData(repository.getSpeedChannelsMode())
+    val speedChannelsMode: LiveData<Int> = _speedChannelsMode
     // "Больше не показывать" в вопросах о сеансе плеера
-    private val _isSpeedPassthroughAuto = MutableLiveData(repository.isSpeedPassthroughAutoEnabled())
-    val isSpeedPassthroughAuto: LiveData<Boolean> = _isSpeedPassthroughAuto
     private val _isZoomTunnelingAuto = MutableLiveData(repository.isZoomTunnelingAutoEnabled())
     val isZoomTunnelingAuto: LiveData<Boolean> = _isZoomTunnelingAuto
 
@@ -400,9 +401,9 @@ class GlobalSettingsViewModel(application: Application) : AndroidViewModel(appli
         _isAudioUpmixEnabled.value = enabled
     }
 
-    fun toggleSpeedPassthroughAuto(enabled: Boolean) {
-        repository.setSpeedPassthroughAutoEnabled(enabled)
-        _isSpeedPassthroughAuto.value = enabled
+    fun setSpeedChannelsMode(mode: Int) {
+        repository.setSpeedChannelsMode(mode)
+        _speedChannelsMode.value = mode
     }
 
     fun toggleZoomTunnelingAuto(enabled: Boolean) {

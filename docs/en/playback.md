@@ -41,6 +41,13 @@
     route (Android < 10, no IEC 61937) — the old path, as with the option off. A track labeled A_DTS
     (MKV) is checked by its first block: without an HD part it goes to the regular sink (we offer it the carrier only
     if the regular sink accepts DTS directly; the error of such a switch arrives as `InitializationException`).
+  - Speed change with a bitstream needs no prompt and no player restart (`SpeedDecodeSink`): while the speed chosen by
+    the user (`PlayerManager.requestedSpeed`, not the clock speed: live `LivePlaybackSpeedControl` drifts around 1x)
+    is not 1x, the outer sink refuses the bitstream and reports `onAudioCapabilitiesChanged`, so the audio is decoded
+    (FFmpeg) and sped up; at 1x it returns to passthrough. `TranscodingAudioSink` and the IEC carrier yield to PCM the
+    same way. With `speed_channels_mode` = stereo (default) `SpeedStereoMixer` downmixes to stereo while sped up,
+    since multichannel PCM does not pass over optical or ARC. Without a built-in decoder ("device decoders only")
+    `SpeedDecodeSink` is not used and the old prompt turns passthrough off for the session (`bitstreamDisabledForSession`).
     With the carrier the audio badge shows `TrueHD (IEC 61937)` / `DTS-HD (IEC 61937)` (`carrierCodecLabel`).
     The stream mismatch latch is reset in `loadPlaylist` and on `onMediaItemTransition`;
   - `NetworkBufferLoadControl` (see below);
@@ -133,6 +140,11 @@ A subclass of `DefaultLoadControl` that calls its protected constructor.
 - `utils/afr/*` switches the display mode to the video's frame rate (optionally the resolution too).
   There is 23.976/29.97 correction, rate doubling, skipping 24 Hz, a pause on switching and skipping short videos.
 - `RuntimeFpsDetector` measures FPS from rendering if the container has none.
+- The AFR pause resumes only its own pause: a video paused by the user or by the resume dialog is not started.
+- After a mode switch HDMI renegotiates, and on some devices a bitstream output opened before it stays silent.
+  When the display has actually switched (`AutoFrameRateListener.onModeApplied`) it is reopened
+  (`PlayerManager.refreshDirectAudioOutput`); decoded PCM is untouched. If the output died or fell back to PCM
+  instead, `DirectAudioRecoveryProvider` probes and restores passthrough in place.
 
 ## Updates
 
