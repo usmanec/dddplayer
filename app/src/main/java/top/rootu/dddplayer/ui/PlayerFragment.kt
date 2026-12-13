@@ -2319,9 +2319,10 @@ class PlayerFragment : Fragment(), OnSurfaceReadyListener {
             viewModel.player?.play()
         }
         // Returning from Global Settings or background may switch HDMI back to the AFR mode,
-        // dropping passthrough again or resuming in the degraded decoder state.
+        // dropping passthrough again or resuming in the degraded decoder state. Always unpause
+        // recovery first so background pause state is cleared even if sawDirectAudio is false.
+        viewModel.retryDirectAudioRecovery()
         if (viewModel.sawDirectAudio) {
-            viewModel.retryDirectAudioRecovery()
             val settingsRepo = SettingsRepository.getInstance(requireContext().applicationContext)
             viewModel.checkAudioAfterAfr(settingsRepo.getAfrPauseMs())
         }
@@ -2336,6 +2337,7 @@ class PlayerFragment : Fragment(), OnSurfaceReadyListener {
     }
 
     override fun onStop() {
+        viewModel.pauseDirectAudioRecovery()
         viewModel.player?.let { player ->
             viewModel.resumePlayWhenReady = player.playWhenReady
             player.pause()

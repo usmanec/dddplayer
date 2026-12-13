@@ -210,7 +210,12 @@ class PlayerManager(
         return passthroughPolicy?.invoke(format) == true
     }
 
-    /** Re-checks degraded direct audio providers on foreground resume (e.g. from Global Settings). */
+    /** Pauses direct audio recovery timers while the player is in the background. */
+    fun pauseDirectAudioRecovery() {
+        directAudioRecoveryProviders.forEach { it.pauseRecovery() }
+    }
+
+    /** Resumes and re-checks degraded direct audio providers on foreground resume (e.g. from Global Settings). */
     fun retryDirectAudioRecovery() {
         directAudioRecoveryProviders.forEach { it.retryRecoveryIfNeeded() }
     }

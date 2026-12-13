@@ -3040,7 +3040,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         afrAudioRestartDone = false
     }
 
-    /** Re-checks degraded direct audio providers when returning to foreground. */
+    /** Pauses direct audio recovery and cancels pending AFR fallback checks in the background. */
+    fun pauseDirectAudioRecovery() {
+        handler.removeCallbacks(afrAudioCheck)
+        playerManager.pauseDirectAudioRecovery()
+    }
+
+    /** Resumes and re-checks degraded direct audio providers when returning to foreground. */
     fun retryDirectAudioRecovery() {
         playerManager.retryDirectAudioRecovery()
     }
