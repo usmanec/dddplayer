@@ -52,6 +52,7 @@ import androidx.media3.exoplayer.video.VideoRendererEventListener
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.Extractor
 import androidx.media3.extractor.ExtractorsFactory
+import androidx.media3.extractor.avi.AviExtractor
 import androidx.media3.extractor.mkv.MatroskaExtractor
 import androidx.media3.extractor.mp4.FragmentedMp4Extractor
 import androidx.media3.extractor.text.DefaultSubtitleParserFactory
@@ -346,10 +347,10 @@ class PlayerManager(
 
     private val extractorsFactory = object : ExtractorsFactory {
         override fun createExtractors(): Array<Extractor> =
-            wrapHdr10Plus(wrapDovi(defaultExtractorsFactory.createExtractors()))
+            wrapAviAudio(wrapHdr10Plus(wrapDovi(defaultExtractorsFactory.createExtractors())))
 
         override fun createExtractors(uri: android.net.Uri, responseHeaders: Map<String, List<String>>): Array<Extractor> =
-            wrapHdr10Plus(wrapDovi(defaultExtractorsFactory.createExtractors(uri, responseHeaders)))
+            wrapAviAudio(wrapHdr10Plus(wrapDovi(defaultExtractorsFactory.createExtractors(uri, responseHeaders))))
 
         // Настройки субтитров и GOP передаем в исходную фабрику, иначе DefaultMediaSourceFactory их потеряет
         override fun experimentalSetTextTrackTranscodingEnabled(enabled: Boolean): ExtractorsFactory =
@@ -372,6 +373,15 @@ class PlayerManager(
             }
         }
     }
+
+    private fun wrapAviAudio(extractors: Array<Extractor>): Array<Extractor> =
+        Array(extractors.size) { i ->
+            if (extractors[i].underlyingImplementation is AviExtractor) {
+                AviAudioReframingExtractorWrapper(extractors[i])
+            } else {
+                extractors[i]
+            }
+        }
 
     private fun wrapHdr10Plus(extractors: Array<Extractor>): Array<Extractor> {
         if (!stripHdr10Plus) return extractors
