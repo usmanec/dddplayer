@@ -44,6 +44,7 @@ import top.rootu.dddplayer.logic.SettingsMutator
 import top.rootu.dddplayer.logic.SkipSegmentsLogic
 import top.rootu.dddplayer.logic.StereoFormatLogic
 import top.rootu.dddplayer.logic.StreamTypeLogic
+import top.rootu.dddplayer.logic.TorBoxLogic
 import top.rootu.dddplayer.logic.TorrentLogic
 import top.rootu.dddplayer.logic.TrackLogic
 import top.rootu.dddplayer.logic.UrlQualityLoader
@@ -65,6 +66,7 @@ import top.rootu.dddplayer.player.ChapterLoader
 import top.rootu.dddplayer.model.UrlQuality
 import top.rootu.dddplayer.model.Voiceover
 import top.rootu.dddplayer.player.PlayerManager
+import top.rootu.dddplayer.player.TorBoxClient
 import top.rootu.dddplayer.player.TorrentEngine
 import top.rootu.dddplayer.renderer.StereoRenderer
 import top.rootu.dddplayer.utils.MediaFormatHelper
@@ -453,6 +455,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     // Скорость и прогресс раздачи для экрана; null - видео не из торрента
     private val _torrentStats = MutableLiveData<TorrentEngine.Stats?>()
     val torrentStats: LiveData<TorrentEngine.Stats?> = _torrentStats
+    private val _torBoxStatus = MutableLiveData<String?>()
+    val torBoxStatus: LiveData<String?> = _torBoxStatus
     private var torrentStatsJob: Job? = null
     // Видео, для которого предзагрузка уже пройдена, и держим ли сейчас паузу ради нее
     private var torrentPreloadDoneUri: String? = null
@@ -911,6 +915,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             if (ioRetryCount < MAX_IO_RETRIES) {
                 ioRetryCount++
                 Log.w(TAG, "IO Error detected ($ioRetryCount/$MAX_IO_RETRIES). Retrying at current position...")
+
+                // Invalidate cached TorBox CDN link so retry requests a fresh one
+                p.currentMediaItem?.localConfiguration?.uri?.let { uri ->
+                    TorBoxLogic.parseUri(uri)?.let { ref ->
+                        TorBoxClient.invalidateDownloadUrl(ref.torrentId, ref.fileId)
+                    }
+                }
 
                 val currentIndex = p.currentMediaItemIndex
                 val currentPos = p.currentPosition // Сохраняем текущую точку
@@ -1642,22 +1653,47 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         loadMediaJob?.cancel()
         if (playerManager.isTorrentCandidate(items)) {
             loadMediaJob = viewModelScope.launch {
-                // Не раскрылся (нет метаданных или видео) - отдаем ссылку плееру, он покажет ошибку
-                val expanded = playerManager.expandTorrent(items.single())
-                if (playerManager.torrentEngineFailed) {
-                    // Ссылку плееру не отдаем: он показал бы непонятный "Malformed URL"
-                    _fatalError.postValue(PlaybackException(getString(R.string.torrent_engine_failed), null, PlaybackException.ERROR_CODE_FAILED_RUNTIME_CHECK))
-                    return@launch
+                val viaTorBox = repository.shouldUseTorBoxForTorrents()
+                if (viaTorBox) _isBuffering.value = true
+                val expansion = try {
+                    playerManager.expandTorrent(items.single()) { status ->
+                        _torBoxStatus.postValue(status)
+                    }
+                } finally {
+                    _torBoxStatus.postValue(null)
                 }
-                expanded?.firstOrNull()?.let { torrentHash = TorrentLogic.parseUri(it.uri)?.infoHash }
-                // Раздача всегда в "Продолжить просмотр", откуда бы ни открыли (и из другого приложения)
-                torrentHash?.let { hash ->
-                    repository.getTorrentHistory().firstOrNull { it.hash == hash }?.let {
-                        historySource = HistorySource(HistoryEntry.KIND_TORRENT, it.uri, it.name)
+                when (expansion) {
+                    is PlayerManager.TorrentExpansion.TorBox -> {
+                        historySource = HistorySource(HistoryEntry.KIND_TORBOX, expansion.torrentId.toString(), expansion.name)
+                        val start = resolveStartIndex(expansion.items, startUri)
+                        loadPlaylist(expansion.items, start)
+                    }
+                    is PlayerManager.TorrentExpansion.Local -> {
+                        torrentHash = expansion.hash
+                        // Keep opened torrents in Continue Watching regardless of entry point
+                        repository.getTorrentHistory().firstOrNull { it.hash == expansion.hash }?.let {
+                            historySource = HistorySource(HistoryEntry.KIND_TORRENT, it.uri, it.name)
+                        }
+                        val start = resolveStartIndex(expansion.items, startUri)
+                        loadPlaylist(expansion.items, start)
+                    }
+                    is PlayerManager.TorrentExpansion.Error -> {
+                        _isBuffering.value = false
+                        _fatalError.postValue(
+                            PlaybackException(expansion.message, null, PlaybackException.ERROR_CODE_IO_UNSPECIFIED)
+                        )
+                    }
+                    null -> {
+                        if (playerManager.torrentEngineFailed) {
+                            // Do not hand magnet/torrent URI to ExoPlayer: it would show a cryptic "Malformed URL"
+                            _fatalError.postValue(
+                                PlaybackException(getString(R.string.torrent_engine_failed), null, PlaybackException.ERROR_CODE_FAILED_RUNTIME_CHECK)
+                            )
+                        } else {
+                            loadPlaylist(items, startIndex)
+                        }
                     }
                 }
-                val start = expanded?.indexOfFirst { it.uri.toString() == startUri }?.coerceAtLeast(0) ?: 0
-                if (expanded != null) loadPlaylist(expanded, start) else loadPlaylist(items, startIndex)
             }
             return
         }
@@ -1680,6 +1716,19 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 loadPlaylist(items, startIndex)
             }
         }
+    }
+
+    private fun resolveStartIndex(items: List<MediaItem>, startUri: String?): Int {
+        if (startUri.isNullOrBlank()) return 0
+        val exact = items.indexOfFirst { it.uri.toString() == startUri }
+        if (exact >= 0) return exact
+        // Fallback by filename when switching between local torrent:// and torbox://
+        val startName = Uri.parse(startUri).lastPathSegment
+        if (!startName.isNullOrBlank()) {
+            val byName = items.indexOfFirst { it.filename == startName }
+            if (byName >= 0) return byName
+        }
+        return 0
     }
 
     fun loadPlaylist(items: List<MediaItem>, startIndex: Int, isM3u: Boolean = false) {
@@ -2144,7 +2193,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             val list = withContext(Dispatchers.IO) {
                 val started = SystemClock.elapsedRealtime()
                 val flatHeaders = headers.flatMap { listOf(it.key, it.value) }
-                val loaded = runCatching { chapterLoader.load(uri, flatHeaders) }
+                val chapterUri = resolveChapterUri(uri)
+                val loaded = runCatching { chapterLoader.load(chapterUri, flatHeaders) }
                     .onFailure { Log.e("ChapterLoader", "chapter load failed", it) }
                     .getOrDefault(emptyList())
                 Log.d(
@@ -2155,6 +2205,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             }
             if (pendingChaptersUri == uri) setContainerChapters(list)
         }
+    }
+
+    private fun resolveChapterUri(uri: String): String {
+        val ref = TorBoxLogic.parseUri(Uri.parse(uri)) ?: return uri
+        return TorBoxClient.getCachedDownloadUrl(ref.torrentId, ref.fileId) ?: uri
     }
 
     private fun setContainerChapters(list: List<Chapter>) {

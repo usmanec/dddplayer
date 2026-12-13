@@ -1641,12 +1641,21 @@ class PlayerFragment : Fragment(), OnSurfaceReadyListener {
         }
 
         viewModel.torrentStats.observe(viewLifecycleOwner) { stats ->
-            ui.updateTorrentStats(stats?.let {
-                TorrentLogic.formatStats(
-                    getString(R.string.torrent_stats), resources.getStringArray(R.array.file_size_units).toList(),
-                    it.downloadRate, it.fileDone, it.fileSize, it.peers
-                )
-            })
+            val torBoxStatus = viewModel.torBoxStatus.value
+            ui.updateTorrentStats(
+                stats?.let {
+                    TorrentLogic.formatStats(
+                        getString(R.string.torrent_stats), resources.getStringArray(R.array.file_size_units).toList(),
+                        it.downloadRate, it.fileDone, it.fileSize, it.peers
+                    )
+                } ?: torBoxStatus
+            )
+        }
+
+        viewModel.torBoxStatus.observe(viewLifecycleOwner) { status ->
+            if (viewModel.torrentStats.value == null) {
+                ui.updateTorrentStats(status)
+            }
         }
 
         viewModel.torrentWaitSec.observe(viewLifecycleOwner) { sec ->

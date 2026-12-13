@@ -671,4 +671,40 @@
     <string name="pref_av1_relief_desc">When the built-in AV1 decoder (dav1d) cannot keep up, it skips frames nothing depends on, film grain and then in-loop filters, until it catches up. Helps weak TV boxes; on fast devices it never kicks in</string>
     <string name="pref_playback_log">Playback log</string>
     <string name="pref_playback_log_desc">For the developer: writes frames, CPU load and decoder events to Download/DDD-logs once per second while a video plays</string>
+
+    <!-- TorBox -->
+    <string name="torbox_title">TorBox</string>
+    <string name="torbox_connect_title">Connect TorBox</string>
+    <string name="torbox_api_key_desc">Enter your API key from torbox.app/settings to browse and play torrents from your account</string>
+    <string name="torbox_api_key_hint">TorBox API key</string>
+    <string name="torbox_api_key_empty">Enter a TorBox API key</string>
+    <string name="torbox_connect">Connect</string>
+    <string name="torbox_disconnect">Disconnect</string>
+    <string name="torbox_connected">TorBox connected</string>
+    <string name="torbox_connected_as">TorBox connected (%1$s)</string>
+    <string name="torbox_disconnected">TorBox disconnected</string>
+    <string name="torbox_not_connected">Not connected</string>
+    <string name="home_torbox_connect_desc">Connect with API key</string>
+    <string name="home_torbox_connected">Account connected · Long press for settings</string>
+    <string name="home_torbox_connected_torrents">Account connected · Opens torrents via TorBox</string>
+    <string name="torbox_refresh">Refresh list</string>
+    <string name="torbox_empty">No torrents in your TorBox account</string>
+    <string name="torbox_video_count">%1$d videos</string>
+    <string name="torbox_no_videos">No video files found in this torrent</string>
+    <string name="torbox_not_ready_toast">Torrent is still downloading on TorBox (%1$d%%)</string>
+    <string name="torbox_state_on">On</string>
+    <string name="torbox_state_off">Off</string>
+    <string name="pref_torbox_api_key">TorBox API key</string>
+    <string name="pref_torbox_api_key_desc">Connect your TorBox account to stream cloud torrents</string>
+    <string name="pref_torbox_open_torrents">Open torrents via TorBox</string>
+    <string name="pref_torbox_open_torrents_desc">Send opened magnet links and .torrent files to TorBox instead of the built-in torrent client</string>
+    <string name="torbox_error">TorBox: %1$s</string>
+    <string name="torbox_error_no_api_key">TorBox API key is not configured</string>
+    <string name="torbox_error_read_torrent">Could not read the .torrent file</string>
+    <string name="torbox_error_not_found">Torrent was not found in TorBox</string>
+    <string name="torbox_status_connecting">TorBox: connecting…</string>
+    <string name="torbox_status_adding">TorBox: adding torrent…</string>
+    <string name="torbox_status_preparing">TorBox: preparing files…</string>
+    <string name="torbox_status_downloading">TorBox: downloading %1$d%%…</string>
+    <string name="torbox_status_added_downloading">Torrent added to TorBox and still downloading (%1$d%%). Open it from TorBox on the home screen once ready.</string>
 </resources>

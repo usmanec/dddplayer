@@ -651,4 +651,40 @@
     <string name="pref_av1_relief_desc">内置 AV1 解码器（dav1d）跟不上时，跳过不被其他帧参考的帧、胶片颗粒，然后是环路滤波，直到追上为止。适合性能较弱的电视盒子，在快速设备上不会触发</string>
     <string name="pref_playback_log">播放日志</string>
     <string name="pref_playback_log_desc">供开发者使用：播放视频时每秒将帧、CPU 负载和解码器事件写入 Download/DDD-logs</string>
+
+    <!-- TorBox -->
+    <string name="torbox_title">TorBox</string>
+    <string name="torbox_connect_title">连接 TorBox</string>
+    <string name="torbox_api_key_desc">输入来自 torbox.app/settings 的 API 密钥以浏览和播放您账户中的种子</string>
+    <string name="torbox_api_key_hint">TorBox API 密钥</string>
+    <string name="torbox_api_key_empty">请输入 TorBox API 密钥</string>
+    <string name="torbox_connect">连接</string>
+    <string name="torbox_disconnect">断开连接</string>
+    <string name="torbox_connected">TorBox 已连接</string>
+    <string name="torbox_connected_as">TorBox 已连接（%1$s）</string>
+    <string name="torbox_disconnected">TorBox 已断开</string>
+    <string name="torbox_not_connected">未连接</string>
+    <string name="home_torbox_connect_desc">通过 API 密钥连接</string>
+    <string name="home_torbox_connected">账户已连接 · 长按打开设置</string>
+    <string name="home_torbox_connected_torrents">账户已连接 · 通过 TorBox 打开种子</string>
+    <string name="torbox_refresh">刷新列表</string>
+    <string name="torbox_empty">您的 TorBox 账户中暂无种子</string>
+    <string name="torbox_video_count">%1$d 个视频</string>
+    <string name="torbox_no_videos">此种子中未找到视频文件</string>
+    <string name="torbox_not_ready_toast">种子仍在 TorBox 下载中（%1$d%%）</string>
+    <string name="torbox_state_on">开</string>
+    <string name="torbox_state_off">关</string>
+    <string name="pref_torbox_api_key">TorBox API 密钥</string>
+    <string name="pref_torbox_api_key_desc">连接您的 TorBox 账户以播放云端种子</string>
+    <string name="pref_torbox_open_torrents">通过 TorBox 打开种子</string>
+    <string name="pref_torbox_open_torrents_desc">将打开的磁力链接和 .torrent 文件发送到 TorBox，而不是使用内置种子客户端</string>
+    <string name="torbox_error">TorBox：%1$s</string>
+    <string name="torbox_error_no_api_key">未配置 TorBox API 密钥</string>
+    <string name="torbox_error_read_torrent">无法读取 .torrent 文件</string>
+    <string name="torbox_error_not_found">在 TorBox 中未找到该种子</string>
+    <string name="torbox_status_connecting">TorBox：正在连接…</string>
+    <string name="torbox_status_adding">TorBox：正在添加种子…</string>
+    <string name="torbox_status_preparing">TorBox：正在准备文件…</string>
+    <string name="torbox_status_downloading">TorBox：正在下载 %1$d%%…</string>
+    <string name="torbox_status_added_downloading">种子已添加到 TorBox，仍在下载中（%1$d%%）。完成后可在主屏幕的 TorBox 中打开。</string>
 </resources>

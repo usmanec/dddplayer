@@ -32,6 +32,7 @@ import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.core.view.children
 import androidx.core.view.updateLayoutParams
 import androidx.core.view.isVisible
+import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import top.rootu.dddplayer.BuildConfig
@@ -44,6 +45,7 @@ import top.rootu.dddplayer.logic.AudioProfileLogic
 import top.rootu.dddplayer.logic.OpenSourceLicenses
 import top.rootu.dddplayer.logic.SeekStepLogic
 import top.rootu.dddplayer.logic.SkipSegmentsLogic
+import top.rootu.dddplayer.logic.TorBoxLogic
 import top.rootu.dddplayer.logic.UpdateInfo
 import top.rootu.dddplayer.model.MenuItem
 import top.rootu.dddplayer.model.PlaybackSpeed
@@ -240,6 +242,10 @@ class GlobalSettingsActivity : AppCompatActivity() {
     private lateinit var textBufferDisplayValue: TextView
     private lateinit var itemBufferSize: LinearLayout
     private lateinit var textBufferSizeValue: TextView
+    private lateinit var itemTorBoxApiKey: LinearLayout
+    private lateinit var textTorBoxApiKeyValue: TextView
+    private lateinit var itemTorBoxOpenTorrents: LinearLayout
+    private lateinit var switchTorBoxOpenTorrents: SwitchCompat
 
     // Список языков для выбора аудио/субтитров (ISO 639-1)
     private val trackLanguages = listOf(
@@ -596,6 +602,10 @@ class GlobalSettingsActivity : AppCompatActivity() {
         textBufferDisplayValue = findViewById(R.id.text_buffer_display_value)
         itemBufferSize = findViewById(R.id.item_buffer_size)
         textBufferSizeValue = findViewById(R.id.text_buffer_size_value)
+        itemTorBoxApiKey = findViewById(R.id.item_torbox_api_key)
+        textTorBoxApiKeyValue = findViewById(R.id.text_torbox_api_key_value)
+        itemTorBoxOpenTorrents = findViewById(R.id.item_torbox_open_torrents)
+        switchTorBoxOpenTorrents = findViewById(R.id.switch_torbox_open_torrents)
     }
 
     private fun setupListeners() {
@@ -925,6 +935,18 @@ class GlobalSettingsActivity : AppCompatActivity() {
         itemUpdateCheck.setOnClickListener { updateViewModel.forceCheckUpdates() }
 
         itemLiveMode.setOnClickListener { settingsViewModel.toggleLiveMode(!switchLiveMode.isChecked) }
+        itemTorBoxApiKey.setOnClickListener {
+            TorBoxSettingsDialog.show(
+                context = this,
+                scope = lifecycleScope,
+                repository = settingsViewModel.repository,
+                onSaved = { _, _, _ -> settingsViewModel.refreshTorBoxState() },
+                onDisconnected = { settingsViewModel.refreshTorBoxState() }
+            )
+        }
+        itemTorBoxOpenTorrents.setOnClickListener {
+            settingsViewModel.toggleTorBoxOpenTorrents(!switchTorBoxOpenTorrents.isChecked)
+        }
         itemSubtitleAuto.setOnClickListener {
             // Порядок пунктов совпадает с SettingsRepository.SUB_AUTO_*
             val options = listOf(
@@ -1202,6 +1224,10 @@ class GlobalSettingsActivity : AppCompatActivity() {
 
 
         settingsViewModel.isLiveModeEnabled.observe(this) { switchLiveMode.isChecked = it }
+        settingsViewModel.torBoxApiKey.observe(this) { key ->
+            textTorBoxApiKeyValue.text = if (key.isNotBlank()) TorBoxLogic.maskApiKey(key) else getString(R.string.torbox_not_connected)
+        }
+        settingsViewModel.isTorBoxOpenTorrentsEnabled.observe(this) { switchTorBoxOpenTorrents.isChecked = it }
         settingsViewModel.default3dMode.observe(this) { textDefault3dModeValue.text = default3dModeLabel(it) }
         settingsViewModel.subtitleAutoMode.observe(this) { mode ->
             textSubtitleAutoValue.text = when (mode) {
