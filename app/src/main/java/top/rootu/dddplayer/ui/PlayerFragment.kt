@@ -1470,6 +1470,9 @@ class PlayerFragment : Fragment(), OnSurfaceReadyListener {
 
                 // 4. Отправляем команду демону tvQuickActions
                 TvQuickActions.sendStartAFR(requireContext(), format.frameRate, format.height)
+
+                // 5. Safety net if HDMI mode switch drops bitstream passthrough to the decoder
+                viewModel.checkAudioAfterAfr(settingsRepo.getAfrPauseMs())
             }
         }
 
@@ -1882,15 +1885,24 @@ class PlayerFragment : Fragment(), OnSurfaceReadyListener {
 
     override fun onStart() {
         super.onStart()
-        // Возобновляем, только если видео играло при уходе с экрана (или это новый плейлист).
-        // Пауза снимается в onStop, а не в onPause, чтобы видео продолжало играть в PiP.
-        // Плеер остановлен в onStop ради HDMI-выхода: готовим заново с той же позиции
+        viewModel.resetAfrAudioRestart()
+        // Resume playback only if it was playing before leaving the screen (or a new playlist).
+        // Playback is paused in onStop rather than onPause so PiP keeps playing.
+        // If stopped in onStop to release the HDMI bitstream output, prepare again at the same position.
         if (viewModel.stoppedInBackground) {
             viewModel.stoppedInBackground = false
             viewModel.player?.prepare()
         }
         if (viewModel.resumePlayWhenReady) {
             viewModel.player?.play()
+        }
+        // Returning from Global Settings or background may switch HDMI back to the AFR mode,
+        // dropping passthrough again or resuming in the degraded decoder state. Always unpause
+        // recovery first so background pause state is cleared even if sawDirectAudio is false.
+        viewModel.retryDirectAudioRecovery()
+        if (viewModel.sawDirectAudio) {
+            val settingsRepo = SettingsRepository.getInstance(requireContext().applicationContext)
+            viewModel.checkAudioAfterAfr(settingsRepo.getAfrPauseMs())
         }
         if (viewModel.inputType.value != StereoInputType.NONE) {
             ui.glSurfaceView.onResume()
@@ -1903,6 +1915,7 @@ class PlayerFragment : Fragment(), OnSurfaceReadyListener {
     }
 
     override fun onStop() {
+        viewModel.pauseDirectAudioRecovery()
         // Уход с экрана во время паузы AFR: отложенный запуск отменяем, иначе видео заиграет в фоне
         val pausedByAfr = afrPausedPlayback
         afrPausedPlayback = false
@@ -1910,10 +1923,11 @@ class PlayerFragment : Fragment(), OnSurfaceReadyListener {
         viewModel.player?.let { player ->
             viewModel.resumePlayWhenReady = player.playWhenReady || pausedByAfr
             player.pause()
-            // Битстрим на HDMI в системе один: плеер в фоне держит его, и следующий
-            // запуск (например, из Lampa) получает ошибку AudioTrack. Освобождаем, позиция сохраняется.
-            // При декодированном PCM поведение прежнее: только пауза.
-            if (viewModel.isDirectAudioOutput) {
+            // Release the exclusive HDMI bitstream output while in background so another player
+            // (e.g. launched from Lampa) does not hit an AudioTrack init error. Also stop if
+            // passthrough already dropped to the decoder moments earlier (e.g. HDMI switched back
+            // to 60 Hz as GlobalSettingsActivity appeared) so onStart() prepares cleanly.
+            if (viewModel.isDirectAudioOutput || viewModel.isPassthroughLostToDecoder) {
                 player.stop()
                 viewModel.stoppedInBackground = true
             }

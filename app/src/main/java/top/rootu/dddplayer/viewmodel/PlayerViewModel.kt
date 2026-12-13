@@ -330,6 +330,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     // Безопасный доступ к плееру (может быть null, если не инициализирован)
     val player: ExoPlayer? get() = playerManager.exoPlayer
     val isDirectAudioOutput: Boolean get() = playerManager.isDirectAudioOutput
+    val sawDirectAudio: Boolean get() = playerManager.sawDirectAudio
+    val isPassthroughLostToDecoder: Boolean get() = playerManager.isPassthroughLostToDecoder()
 
     /** Смена режима экрана (AFR) завершилась: битстрим-выход открываем заново. */
     fun refreshDirectAudioOutput(reason: String) = playerManager.refreshDirectAudioOutput(reason)
@@ -761,7 +763,14 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun handleMediaItemTransition(mediaItem: Media3MediaItem?) {
+        val newUri = mediaItem?.localConfiguration?.uri?.toString()
+        if (newUri != currentUri) {
+            // Allow at most one AFR audio-recovery restart per video (kept across player restarts).
+            afrAudioRestartDone = false
+            playerManager.resetDirectAudioSeen()
+        }
         afrAppliedForCurrentItem = false
+        handler.removeCallbacks(afrAudioCheck)
         fpsDetector.stop()
         fpsDetector.reset() // Сброс для нового видео
 
@@ -2191,10 +2200,47 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    // Fallback check after AFR: at most one player restart per video to avoid restart loops.
+    private var afrAudioRestartDone = false
+    private val afrAudioCheck = Runnable {
+        if (!afrAudioRestartDone && playerManager.isPassthroughLostToDecoder()) {
+            afrAudioRestartDone = true
+            Log.i("PlayerViewModel", "AFR: passthrough fell back to decoder, restarting player")
+            restartPlayer()
+        }
+    }
+
+    /** Returning from background or Global Settings: allow the AFR fallback check again. */
+    fun resetAfrAudioRestart() {
+        afrAudioRestartDone = false
+    }
+
+    /** Pauses direct audio recovery and cancels pending AFR fallback checks in the background. */
+    fun pauseDirectAudioRecovery() {
+        handler.removeCallbacks(afrAudioCheck)
+        playerManager.pauseDirectAudioRecovery()
+    }
+
+    /** Resumes and re-checks degraded direct audio providers when returning to foreground. */
+    fun retryDirectAudioRecovery() {
+        playerManager.retryDirectAudioRecovery()
+    }
+
+    /**
+     * Safety net in case passthrough drops to the decoder after AFR and [DirectAudioRecoveryProvider]
+     * did not recover it (e.g. no write error occurred).
+     * [pauseMs] is the AFR pause duration: audio is not written during the pause so the drop has not happened yet.
+     */
+    fun checkAudioAfterAfr(pauseMs: Int) {
+        handler.removeCallbacks(afrAudioCheck)
+        handler.postDelayed(afrAudioCheck, 6000L + pauseMs.coerceAtLeast(0))
+    }
+
     fun restartPlayer() {
-        // Слушатель кадров детектора FPS не должен оставаться на старом плеере
+        handler.removeCallbacks(afrAudioCheck)
+        // Detach FPS detector listener from the old player instance.
         fpsDetector.stop()
-        // Сохраняем текущее состояние перед пересозданием
+        // Save current playback state before recreating ExoPlayer.
         playerManager.releasePlayer(isFinalRelease = false, saveState = true)
         playerManager.initializePlayer()
     }
@@ -2206,6 +2252,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     override fun onCleared() {
         super.onCleared()
         handler.removeCallbacks(progressUpdater)
+        handler.removeCallbacks(afrAudioCheck)
         fpsDetector.stop()
         playerManager.releasePlayer(isFinalRelease = true, saveState = false)
     }
