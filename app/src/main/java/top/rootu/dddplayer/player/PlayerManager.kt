@@ -155,8 +155,9 @@ class PlayerManager(
     private var currentWindowIndex = 0
     private var currentPosition = 0L
     private var currentMediaItems: List<Media3MediaItem> = emptyList()
-    // Рендерер dav1d текущего плеера (для журнала) и журнал воспроизведения
+    // Renderers and playback debug log for the current player instance
     private var av1Renderer: Av1LightRenderer? = null
+    @Volatile
     private var debugLog: PlaybackDebugLog? = null
     // Заголовки (Referer, Cookie, User-Agent и т.п.) каждого видео по mediaId: у элементов плейлиста они свои
     private var headersByMediaId: Map<String, Map<String, String>> = emptyMap()
