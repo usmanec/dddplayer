@@ -414,6 +414,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     // Безопасный доступ к плееру (может быть null, если не инициализирован)
     val player: ExoPlayer? get() = playerManager.exoPlayer
     val isDirectAudioOutput: Boolean get() = playerManager.isDirectAudioOutput
+    val sawDirectAudio: Boolean get() = playerManager.sawDirectAudio
+    val isPassthroughLostToDecoder: Boolean get() = playerManager.isPassthroughLostToDecoder()
     /** Плеер остановлен в onStop, чтобы освободить HDMI-выход; в onStart его нужно подготовить заново. */
     var stoppedInBackground = false
 
@@ -3038,6 +3040,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         afrAudioRestartDone = false
     }
 
+    /** Re-checks degraded direct audio providers when returning to foreground. */
+    fun retryDirectAudioRecovery() {
+        playerManager.retryDirectAudioRecovery()
+    }
+
     /**
      * Safety net in case passthrough drops to the decoder after AFR and [DirectAudioRecoveryProvider]
      * did not recover it (e.g. no write error occurred).
@@ -3049,9 +3056,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun restartPlayer() {
-        // Слушатель кадров детектора FPS не должен оставаться на старом плеере
+        handler.removeCallbacks(afrAudioCheck)
+        // Detach FPS detector listener from the old player instance.
         fpsDetector.stop()
-        // Сохраняем текущее состояние перед пересозданием
+        // Save current playback state before recreating ExoPlayer.
         playerManager.releasePlayer(isFinalRelease = false, saveState = true)
         playerManager.initializePlayer()
     }
