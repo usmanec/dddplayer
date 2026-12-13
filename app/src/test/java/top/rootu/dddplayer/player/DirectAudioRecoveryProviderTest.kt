@@ -122,6 +122,10 @@ class DirectAudioRecoveryProviderTest {
         override fun release() {
             released = true
         }
+
+        fun notifySupportChanged() {
+            listeners.toList().forEach { it.onFormatSupportChanged() }
+        }
     }
 
     private fun ac3FormatConfig(): FormatConfig = FormatConfig.Builder(
@@ -479,5 +483,156 @@ class DirectAudioRecoveryProviderTest {
                 generateSessionId = { AudioManager.ERROR }
             )
         )
+    }
+
+    @Test
+    fun recoversPassthroughAfterDelegateSupportDropWithoutWriteError() {
+        val scheduler = FakeScheduler()
+        val delegates = mutableListOf<FakeDelegate>()
+        val logs = mutableListOf<String>()
+        val provider = DirectAudioRecoveryProvider(
+            createDelegate = { FakeDelegate(supportsDirect = true).also { delegates += it } },
+            probeOutput = { true },
+            scheduler = scheduler,
+            retryDelaysMs = longArrayOf(500L, 1000L),
+            settleDelayMs = 50L,
+            onLog = { logs += it },
+            readHdmiPlugState = { "state=1 encs=[2,5]" }
+        )
+
+        var formatChanges = 0
+        provider.addListener { formatChanges++ }
+        val ac3 = ac3FormatConfig()
+        provider.getAudioOutput(provider.getOutputConfig(ac3))
+
+        // Simulate Amlogic AFR while paused: delegate drops support to 0 without a WriteException
+        delegates[0].supportsDirect = false
+        delegates[0].notifySupportChanged()
+        assertEquals(1, formatChanges)
+        assertEquals(1, scheduler.scheduled.size)
+        assertTrue(logs.any { it.contains("directLevel=0") && it.contains("hdmiPlug=(state=1 encs=[2,5])") })
+
+        // Attempt #1 at 500 ms swaps delegate, then settle delay triggers reselection
+        assertEquals(500L, scheduler.runNext())
+        assertTrue(delegates[0].released)
+        assertFalse(delegates[1].released)
+        assertEquals(50L, scheduler.runNext())
+        assertEquals(2, formatChanges)
+        assertEquals(AudioOutputProvider.FORMAT_SUPPORTED_DIRECTLY, provider.getFormatSupport(ac3).supportLevel)
+    }
+
+    @Test
+    fun retriesAgainWhenFreshDelegateDropsSupportImmediatelyAfterRecovery() {
+        val scheduler = FakeScheduler()
+        val delegates = mutableListOf<FakeDelegate>()
+        val provider = DirectAudioRecoveryProvider(
+            createDelegate = { FakeDelegate(supportsDirect = true).also { delegates += it } },
+            probeOutput = { true },
+            scheduler = scheduler,
+            retryDelaysMs = longArrayOf(500L, 1000L),
+            settleDelayMs = 50L
+        )
+
+        var formatChanges = 0
+        provider.addListener { formatChanges++ }
+        val ac3 = ac3FormatConfig()
+        provider.getAudioOutput(provider.getOutputConfig(ac3))
+
+        // Initial drop schedules #1 at 500 ms
+        delegates[0].supportsDirect = false
+        delegates[0].notifySupportChanged()
+        assertEquals(1, formatChanges)
+
+        // #1 succeeds and schedules the 50 ms settle notification
+        assertEquals(500L, scheduler.runNext())
+        assertEquals(1, scheduler.scheduled.size)
+        assertEquals(50L, scheduler.scheduled.first().first)
+
+        // Before the 50 ms settle fires, HDMI switches again and drops fresh delegate (delegates[1])
+        delegates[1].supportsDirect = false
+        delegates[1].notifySupportChanged()
+        assertEquals(2, formatChanges)
+        // Stale 50 ms settle must be replaced by retry #2 at 1000 ms
+        assertEquals(1, scheduler.scheduled.size)
+        assertEquals(1000L, scheduler.runNext())
+        assertTrue(delegates[1].released)
+        assertFalse(delegates[2].released)
+        assertEquals(50L, scheduler.runNext())
+        assertEquals(3, formatChanges)
+        assertEquals(AudioOutputProvider.FORMAT_SUPPORTED_DIRECTLY, provider.getFormatSupport(ac3).supportLevel)
+    }
+
+    @Test
+    fun nativeDelegateRestorationCancelsPendingRecovery() {
+        val scheduler = FakeScheduler()
+        val delegates = mutableListOf<FakeDelegate>()
+        val provider = DirectAudioRecoveryProvider(
+            createDelegate = { FakeDelegate(supportsDirect = true).also { delegates += it } },
+            probeOutput = { true },
+            scheduler = scheduler,
+            retryDelaysMs = longArrayOf(500L, 1000L),
+            settleDelayMs = 0L
+        )
+
+        var formatChanges = 0
+        provider.addListener { formatChanges++ }
+        val ac3 = ac3FormatConfig()
+        provider.getAudioOutput(provider.getOutputConfig(ac3))
+
+        // Transient drop schedules recovery
+        delegates[0].supportsDirect = false
+        delegates[0].notifySupportChanged()
+        assertEquals(1, scheduler.scheduled.size)
+
+        // OS restores HDMI natively before 500 ms elapses -> cancels recovery cleanly
+        delegates[0].supportsDirect = true
+        delegates[0].notifySupportChanged()
+        assertTrue(scheduler.scheduled.isEmpty())
+        assertEquals(1, delegates.size)
+        assertEquals(2, formatChanges)
+    }
+
+    @Test
+    fun pauseRecoveryCancelsPendingAndBlocksBackgroundRetriesUntilResume() {
+        val scheduler = FakeScheduler()
+        val delegates = mutableListOf<FakeDelegate>()
+        val provider = DirectAudioRecoveryProvider(
+            createDelegate = { FakeDelegate(supportsDirect = true).also { delegates += it } },
+            probeOutput = { true },
+            scheduler = scheduler,
+            retryDelaysMs = longArrayOf(500L, 1000L),
+            settleDelayMs = 0L
+        )
+
+        var formatChanges = 0
+        provider.addListener { formatChanges++ }
+        val ac3 = ac3FormatConfig()
+        provider.getAudioOutput(provider.getOutputConfig(ac3))
+
+        // Support drops moments before onStop() (entering Global Settings)
+        delegates[0].supportsDirect = false
+        delegates[0].notifySupportChanged()
+        assertEquals(1, scheduler.scheduled.size)
+
+        // onStop() pauses recovery -> cancels pending timer (queued at 0 ms)
+        provider.pauseRecovery()
+        assertEquals(500L, scheduler.scheduled.first().first)
+        // Even if the already-queued 500 ms task ran before the 0 ms cancel, paused flag blocks it
+        assertEquals(500L, scheduler.runNext())
+        assertEquals(1, delegates.size)
+        assertEquals(0L, scheduler.runNext())
+        assertTrue(scheduler.scheduled.isEmpty())
+
+        // Additional drop while in background does not schedule any retry
+        delegates[0].notifySupportChanged()
+        assertTrue(scheduler.scheduled.isEmpty())
+
+        // Returning to foreground unpauses and restarts recovery from the first delay
+        provider.retryRecoveryIfNeeded()
+        assertEquals(0L, scheduler.runNext())
+        assertEquals(500L, scheduler.runNext())
+        assertEquals(2, delegates.size)
+        assertTrue(delegates[0].released)
+        assertEquals(AudioOutputProvider.FORMAT_SUPPORTED_DIRECTLY, provider.getFormatSupport(ac3).supportLevel)
     }
 }

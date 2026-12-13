@@ -1,6 +1,7 @@
 package top.rootu.dddplayer.player
 
 import android.content.Context
+import android.content.IntentFilter
 import android.media.AudioAttributes as PlatformAudioAttributes
 import android.media.AudioFormat
 import android.media.AudioManager
@@ -26,14 +27,15 @@ import java.nio.ByteBuffer
 /**
  * Recovers bitstream passthrough after an AudioTrack dies during an HDMI mode switch (AFR).
  *
- * On some firmwares (e.g. Amlogic / Android 9), switching the display refresh rate closes the active
- * direct AudioTrack so write() returns ERROR_DEAD_OBJECT. AudioTrackAudioOutputProvider then overrides
- * audioCapabilities to stereo PCM and waits for a new HDMI event that these firmwares never send.
+ * On some firmwares (e.g. Amlogic / Android 9), switching the display refresh rate drops the active
+ * HDMI bitstream output: either AudioTrack.write() fails with ERROR_DEAD_OBJECT or
+ * AudioCapabilitiesReceiver receives an HDMI unplug event (directLevel=0) while playback is paused
+ * during AFR, leaving AudioTrackAudioOutputProvider stuck on stereo PCM with no follow-up plug event.
  *
- * This wrapper catches recoverable WriteException on non-PCM outputs, verifies bitstream support and
- * probes AudioTrack on a fresh delegate, swaps out the poisoned delegate, and notifies
- * onFormatSupportChanged() so Media3 restores the passthrough renderer in-place without recreating
- * ExoPlayer or rebuffering video.
+ * This wrapper catches both recoverable WriteException on non-PCM outputs and delegate capability
+ * drops to non-direct support, verifies bitstream support and probes AudioTrack on a fresh delegate,
+ * swaps out the poisoned delegate, and notifies onFormatSupportChanged() so Media3 restores the
+ * passthrough renderer in-place without recreating ExoPlayer or rebuffering video.
  */
 @OptIn(UnstableApi::class)
 internal class DirectAudioRecoveryProvider @VisibleForTesting constructor(
@@ -44,7 +46,8 @@ internal class DirectAudioRecoveryProvider @VisibleForTesting constructor(
     private val scheduler: Scheduler = LooperScheduler(),
     private val retryDelaysMs: LongArray = DEFAULT_RETRY_DELAYS_MS,
     private val settleDelayMs: Long = SETTLE_DELAY_MS,
-    private val onLog: ((String) -> Unit)? = null
+    private val onLog: ((String) -> Unit)? = null,
+    private val readHdmiPlugState: (() -> String?)? = null
 ) : AudioOutputProvider {
 
     internal interface Scheduler {
@@ -57,10 +60,17 @@ internal class DirectAudioRecoveryProvider @VisibleForTesting constructor(
     private var clock: Clock = Clock.DEFAULT
     private val listeners = mutableListOf<AudioOutputProvider.Listener>()
     private val delegateListener = AudioOutputProvider.Listener {
+        scheduler.bindLooper()
         val formatConfig = lastDirectFormatConfig
         if (formatConfig != null) {
             val level = runCatching { delegate.getFormatSupport(formatConfig).supportLevel }.getOrNull()
-            log("delegate formatSupportChanged (directLevel=$level)")
+            val hdmiSuffix = readHdmiPlugState?.invoke()?.let { " hdmiPlug=($it)" }.orEmpty()
+            log("delegate formatSupportChanged (directLevel=$level)$hdmiSuffix")
+            if (level == AudioOutputProvider.FORMAT_SUPPORTED_DIRECTLY) {
+                cancelPending()
+            } else if (level != null) {
+                onDirectSupportLost()
+            }
         } else {
             log("delegate formatSupportChanged")
         }
@@ -71,6 +81,8 @@ internal class DirectAudioRecoveryProvider @VisibleForTesting constructor(
     private var lastDirectFormatConfig: FormatConfig? = null
     @Volatile
     private var released = false
+    @Volatile
+    private var paused = false
     private var recoveryScheduled = false
     private var recoveryAttempts = 0
 
@@ -137,13 +149,26 @@ internal class DirectAudioRecoveryProvider @VisibleForTesting constructor(
     }
 
     /**
-     * Re-checks direct format support on the playback thread (e.g. after returning from Global
-     * Settings or background) and restarts recovery if the delegate is still degraded.
+     * Pauses recovery while the player is in the background (e.g. Global Settings) so pending
+     * timers do not probe AudioTrack off-screen. Call [retryRecoveryIfNeeded] on foreground resume.
      */
-    fun retryRecoveryIfNeeded() {
+    fun pauseRecovery() {
+        paused = true
         if (released) return
         scheduler.postDelayed(0L, Runnable {
-            if (released || recoveryScheduled) return@Runnable
+            if (paused) cancelPending()
+        })
+    }
+
+    /**
+     * Resumes recovery on the playback thread (e.g. after returning from Global Settings or
+     * background) and restarts attempts if the delegate is still degraded.
+     */
+    fun retryRecoveryIfNeeded() {
+        paused = false
+        if (released) return
+        scheduler.postDelayed(0L, Runnable {
+            if (released || paused || recoveryScheduled) return@Runnable
             val formatConfig = lastDirectFormatConfig ?: return@Runnable
             val level = runCatching { delegate.getFormatSupport(formatConfig).supportLevel }.getOrNull()
             if (level != null && level != AudioOutputProvider.FORMAT_SUPPORTED_DIRECTLY) {
@@ -181,28 +206,30 @@ internal class DirectAudioRecoveryProvider @VisibleForTesting constructor(
         recoveryScheduled = false
     }
 
-    private fun onDirectWriteDead() {
+    private fun onDirectSupportLost() {
         scheduler.bindLooper()
-        if (released || lastDirectFormatConfig == null || recoveryScheduled) return
+        if (released || paused || lastDirectFormatConfig == null || recoveryScheduled) return
+        // Cancel any stale settle callback from a just-finished recovery before scheduling a retry.
+        scheduler.cancelAll()
         scheduleNextAttempt()
     }
 
     private fun scheduleNextAttempt() {
-        if (released || recoveryScheduled) return
+        if (released || paused || recoveryScheduled) return
         if (recoveryAttempts >= retryDelaysMs.size) {
-            logWarn("Direct AudioTrack dead, recovery attempts exhausted ($recoveryAttempts)")
+            logWarn("Passthrough recovery attempts exhausted ($recoveryAttempts)")
             return
         }
         val delayMs = retryDelaysMs[recoveryAttempts]
         recoveryAttempts++
         recoveryScheduled = true
-        log("Direct AudioTrack dead, scheduling passthrough recovery #$recoveryAttempts in ${delayMs}ms")
+        log("Scheduling passthrough recovery #$recoveryAttempts in ${delayMs}ms")
         scheduler.postDelayed(delayMs, Runnable { attemptRecovery() })
     }
 
     private fun attemptRecovery() {
         recoveryScheduled = false
-        if (released) return
+        if (released || paused) return
         val formatConfig = lastDirectFormatConfig ?: return
 
         val fresh = createDelegate()
@@ -210,9 +237,10 @@ internal class DirectAudioRecoveryProvider @VisibleForTesting constructor(
         val probeConfig = try {
             val support = fresh.getFormatSupport(formatConfig)
             if (support.supportLevel != AudioOutputProvider.FORMAT_SUPPORTED_DIRECTLY) {
+                val hdmiSuffix = readHdmiPlugState?.invoke()?.let { " hdmiPlug=($it)" }.orEmpty()
                 log(
                     "Passthrough recovery #$recoveryAttempts: output does not support direct format " +
-                        "(level=${support.supportLevel})"
+                        "(level=${support.supportLevel})$hdmiSuffix"
                 )
                 fresh.release()
                 scheduleNextAttempt()
@@ -246,7 +274,7 @@ internal class DirectAudioRecoveryProvider @VisibleForTesting constructor(
         log("Passthrough recovery #$recoveryAttempts succeeded, requesting track reselection")
         if (settleDelayMs > 0L) {
             scheduler.postDelayed(settleDelayMs, Runnable {
-                if (!released) notifyFormatSupportChanged()
+                if (!released && !paused) notifyFormatSupportChanged()
             })
         } else {
             notifyFormatSupportChanged()
@@ -274,7 +302,7 @@ internal class DirectAudioRecoveryProvider @VisibleForTesting constructor(
             } catch (e: AudioOutput.WriteException) {
                 log("Direct AudioTrack write failed (code=${e.errorCode}, recoverable=${e.isRecoverable})")
                 if (e.isRecoverable) {
-                    onDirectWriteDead()
+                    onDirectSupportLost()
                 }
                 throw e
             }
@@ -320,9 +348,20 @@ internal class DirectAudioRecoveryProvider @VisibleForTesting constructor(
             return DirectAudioRecoveryProvider(
                 createDelegate = createDelegate,
                 probeOutput = { config -> probeAudioTrack(appContext, config, logFn) },
-                onLog = onLog
+                onLog = onLog,
+                readHdmiPlugState = { readStickyHdmiPlugState(appContext) }
             )
         }
+
+        private fun readStickyHdmiPlugState(context: Context): String = runCatching {
+            val intent = context.registerReceiver(null, IntentFilter(AudioManager.ACTION_HDMI_AUDIO_PLUG))
+                ?: return@runCatching "null"
+            val state = intent.getIntExtra(AudioManager.EXTRA_AUDIO_PLUG_STATE, -1)
+            val encs = intent.getIntArrayExtra(AudioManager.EXTRA_ENCODINGS)
+                ?.joinToString(separator = ",", prefix = "[", postfix = "]")
+                ?: "none"
+            "state=$state encs=$encs"
+        }.getOrElse { "err:${it.javaClass.simpleName}" }
 
         /**
          * Resolves whether the probe AudioTrack should request HW A/V sync and which session ID to use.
