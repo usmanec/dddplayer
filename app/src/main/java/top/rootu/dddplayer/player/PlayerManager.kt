@@ -230,6 +230,7 @@ class PlayerManager(
      */
     fun isPassthroughLostToDecoder(): Boolean {
         val format = exoPlayer?.audioFormat ?: return false
+        if (speedDecodeActive && requestedSpeed != 1f) return false
         if (!audioDecoderActive || isDirectAudioOutput || !sawDirectAudio) return false
         return passthroughPolicy?.invoke(format) == true
     }
@@ -738,8 +739,18 @@ class PlayerManager(
 
                     sinkBuilder.build()
                 } else if (speedMixer != null) {
-                    // Как стандартный Sink плеера, плюс сведение в стерео на ускорении
-                    DefaultAudioSink.Builder(appContext).setAudioProcessors(arrayOf<AudioProcessor>(speedMixer)).build()
+                    // Standard sink with stereo downmix during speed-up, in-place passthrough recovery,
+                    // and the Android 6-7 32-bit AudioTrackThread busy-spin workaround.
+                    DefaultAudioSink.Builder(appContext)
+                        .setAudioProcessors(arrayOf<AudioProcessor>(speedMixer))
+                        .setAudioOutputProvider(
+                            DirectAudioRecoveryProvider.wrap(
+                                context = appContext,
+                                createDelegate = { AudioTrackWakeFix.defaultProvider(context) },
+                                onLog = { msg -> debugLog?.logEvent("DirectAudioRecovery: $msg") }
+                            ).also { directAudioRecoveryProviders.add(it) }
+                        )
+                        .build()
                 } else {
                     audioSink
                 }
