@@ -119,6 +119,7 @@ class PlayerManager(
     private var loudnessEnhancer: LoudnessEnhancer? = null
     private var iecSink: IecCarrierSink? = null
     private var transcodingSink: TranscodingAudioSink? = null
+    private val directAudioRecoveryProviders = mutableListOf<DirectAudioRecoveryProvider>()
 
     /**
      * Проброс и перекодирование выключены до конца сеанса плеера: битстрим нельзя ускорить,
@@ -173,6 +174,47 @@ class PlayerManager(
     @Volatile
     var isDirectAudioOutput = false
         private set
+
+    // Active AudioTrack count: old track release arrives asynchronously (~20 ms delay) after the
+    // replacement track initializes, so only clear isDirectAudioOutput when none remain active.
+    private var activeAudioTrackCount = 0
+
+    // Formats allowed for passthrough by current settings; null when passthrough is disabled.
+    private var passthroughPolicy: ((Format) -> Boolean)? = null
+    // Audio is currently going through a decoder (the passthrough renderer has no decoder).
+    private var audioDecoderActive = false
+    // Passthrough already worked for this video. More reliable than querying AudioCapabilities on
+    // Android 6-9, where system flags can be inaccurate in both directions.
+    @Volatile
+    var sawDirectAudio = false
+        private set
+
+    /**
+     * Audio is being decoded even though passthrough worked earlier and settings allow it.
+     * Happens after an HDMI mode switch (AFR) when AudioTrack dies and Media3 drops capabilities
+     * to stereo PCM until a follow-up HDMI event that Amlogic never sends.
+     */
+    fun isPassthroughLostToDecoder(): Boolean {
+        val format = exoPlayer?.audioFormat ?: return false
+        if (speedDecodeActive && requestedSpeed != 1f) return false
+        if (!audioDecoderActive || isDirectAudioOutput || !sawDirectAudio) return false
+        return passthroughPolicy?.invoke(format) == true
+    }
+
+    /** Pauses direct audio recovery timers while the player is in the background. */
+    fun pauseDirectAudioRecovery() {
+        directAudioRecoveryProviders.forEach { it.pauseRecovery() }
+    }
+
+    /** Resumes and re-checks degraded direct audio providers on foreground resume (e.g. from Global Settings). */
+    fun retryDirectAudioRecovery() {
+        directAudioRecoveryProviders.forEach { it.retryRecoveryIfNeeded() }
+    }
+
+    /** New video: direct output is treated as unseen until a bitstream track opens. */
+    fun resetDirectAudioSeen() {
+        sawDirectAudio = false
+    }
 
     private val resolvedMediaTypes = ConcurrentHashMap<String, String>()
 
@@ -469,6 +511,23 @@ class PlayerManager(
                 )
             }
 
+            // Default sink with in-place passthrough recovery after AudioTrack death (AFR).
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioOutputPlaybackParams: Boolean
+            ): AudioSink =
+                DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
+                    .setAudioOutputProvider(
+                        DirectAudioRecoveryProvider.wrap(
+                            context = appContext,
+                            createDelegate = { AudioTrackAudioOutputProvider.Builder(context).build() }
+                        ).also { directAudioRecoveryProviders.add(it) }
+                    )
+                    .build()
+
             override fun buildAudioRenderers(
                 context: Context,
                 extensionRendererMode: Int,
@@ -534,15 +593,19 @@ class PlayerManager(
                         AudioBufferLogic.capToWholeFrames(standardSize, pcmFrameSize)
                     }
 
-                    val audioOutputProvider = AudioTrackAudioOutputProvider.Builder(appContext)
-                        .setAudioTrackBufferSizeProvider(bufferSizeProvider)
-                        .build()
-                    //~ Ограничиваем аудиобуффер, чтобы не упасть по памяти
-
                     val sinkBuilder = DefaultAudioSink.Builder(appContext)
                         .setEnableAudioOutputPlaybackParameters(true)
                         .setEnableFloatOutput(false) // Важно для стабильности Downmix на старых чипах
-                        .setAudioOutputProvider(audioOutputProvider) // Ограничиваем аудиобуффер, чтобы не упасть по памяти
+                        .setAudioOutputProvider(
+                            DirectAudioRecoveryProvider.wrap(
+                                context = appContext,
+                                createDelegate = {
+                                    AudioTrackAudioOutputProvider.Builder(appContext)
+                                        .setAudioTrackBufferSizeProvider(bufferSizeProvider)
+                                        .build()
+                                }
+                            ).also { directAudioRecoveryProviders.add(it) }
+                        )
 
                     val mixingProcessor = ChannelMixingAudioProcessor()
                     AudioMixerLogic.createMatrices(mixParams, channelsSetting, maxPcmChannels, upmix, generateLfe)
@@ -571,8 +634,16 @@ class PlayerManager(
 
                     sinkBuilder.build()
                 } else if (speedMixer != null) {
-                    // Как стандартный Sink плеера, плюс сведение в стерео на ускорении
-                    DefaultAudioSink.Builder(appContext).setAudioProcessors(arrayOf<AudioProcessor>(speedMixer)).build()
+                    // Standard sink with stereo downmix during speed-up and in-place passthrough recovery.
+                    DefaultAudioSink.Builder(appContext)
+                        .setAudioProcessors(arrayOf<AudioProcessor>(speedMixer))
+                        .setAudioOutputProvider(
+                            DirectAudioRecoveryProvider.wrap(
+                                context = appContext,
+                                createDelegate = { AudioTrackAudioOutputProvider.Builder(appContext).build() }
+                            ).also { directAudioRecoveryProviders.add(it) }
+                        )
+                        .build()
                 } else {
                     audioSink
                 }
@@ -597,9 +668,11 @@ class PlayerManager(
                 } else null
                 transcodingSink = transcoder
                 // Снаружи всего - выбор, какой сжатый звук пробрасывать; остальное декодируется
-                val policySink = PassthroughPolicySink(transcoder ?: iec ?: baseSink) { format ->
+                val policy = { format: Format ->
                     AudioPassthroughLogic.isAllowed(format.sampleMimeType, passthrough, passthroughFormats)
                 }
+                passthroughPolicy = if (passthrough) policy else null
+                val policySink = PassthroughPolicySink(transcoder ?: iec ?: baseSink, policy)
                 // Совсем снаружи: пока скорость не 1x, битстрим отдается декодеру
                 val finalSink = if (speedDecode) SpeedDecodeSink(policySink, { requestedSpeed }, iec, transcoder) else policySink
 
@@ -721,6 +794,19 @@ class PlayerManager(
         }
 
         player.addAnalyticsListener(object : AnalyticsListener {
+            override fun onAudioDecoderInitialized(
+                eventTime: AnalyticsListener.EventTime,
+                decoderName: String,
+                initializedTimestampMs: Long,
+                initializationDurationMs: Long
+            ) {
+                audioDecoderActive = true
+            }
+
+            override fun onAudioDecoderReleased(eventTime: AnalyticsListener.EventTime, decoderName: String) {
+                audioDecoderActive = false
+            }
+
             override fun onVideoInputFormatChanged(
                 eventTime: AnalyticsListener.EventTime,
                 format: Format,
@@ -737,7 +823,9 @@ class PlayerManager(
                 // Если это PCM (16-bit, Float), значит плеер декодировал звук.
                 // Если это AC3, DTS и т.д., значит работает Passthrough.
                 // Несущая IEC 61937 учитывается как PCM 16 бит, поэтому спрашиваем и ее
+                activeAudioTrackCount++
                 isDirectAudioOutput = !Util.isEncodingLinearPcm(config.encoding) || iecSink?.isCarrierActive == true
+                if (isDirectAudioOutput) sawDirectAudio = true
                 // На несущей AudioTrack видит PCM 16 бит 7.1, а на ресивер уходит TrueHD или DTS-HD как есть
                 // Бейдж: дорожка > маршрут ("проброс", "AC3 5.1" при перекодировании, "PCM 2.0")
                 val passthroughLabel = appContext.getString(R.string.audio_route_passthrough)
@@ -759,7 +847,8 @@ class PlayerManager(
                 eventTime: AnalyticsListener.EventTime,
                 config: AudioSink.AudioTrackConfig
             ) {
-                isDirectAudioOutput = false
+                activeAudioTrackCount = (activeAudioTrackCount - 1).coerceAtLeast(0)
+                if (activeAudioTrackCount == 0) isDirectAudioOutput = false
             }
 
             // Для диагностики пропадающего звука: плеер приглушен потерей аудиофокуса (звонок, другое приложение)
@@ -1114,6 +1203,10 @@ class PlayerManager(
     }
 
     fun releasePlayer(isFinalRelease: Boolean = false, saveState: Boolean = true) {
+        activeAudioTrackCount = 0
+        isDirectAudioOutput = false
+        audioDecoderActive = false
+        sawDirectAudio = false
         audioRouteWatcher.stop()
         audioRefreshHandler.removeCallbacksAndMessages(null)
         exoPlayer?.let { player ->
@@ -1130,6 +1223,7 @@ class PlayerManager(
         loudnessEnhancer?.release()
         loudnessEnhancer = null
         exoPlayer = null
+        directAudioRecoveryProviders.clear()
 
         // Зануляем коллбеки ТОЛЬКО если это полное уничтожение плеера (выход из приложения),
         // чтобы не сломать "горячую перезагрузку" при смене настроек.
