@@ -1,5 +1,6 @@
 package top.rootu.dddplayer.player
 
+import android.content.Context
 import android.media.AudioAttributes as PlatformAudioAttributes
 import android.media.AudioFormat
 import android.media.AudioManager
@@ -37,13 +38,17 @@ import java.nio.ByteBuffer
 @OptIn(UnstableApi::class)
 internal class DirectAudioRecoveryProvider @VisibleForTesting constructor(
     private val createDelegate: () -> AudioOutputProvider,
-    private val probeOutput: (OutputConfig) -> Boolean = ::probeAudioTrack,
+    private val probeOutput: (OutputConfig) -> Boolean = { config ->
+        probeAudioTrack(null, config) { Log.i(TAG, it) }
+    },
     private val scheduler: Scheduler = LooperScheduler(),
     private val retryDelaysMs: LongArray = DEFAULT_RETRY_DELAYS_MS,
-    private val settleDelayMs: Long = SETTLE_DELAY_MS
+    private val settleDelayMs: Long = SETTLE_DELAY_MS,
+    private val onLog: ((String) -> Unit)? = null
 ) : AudioOutputProvider {
 
     internal interface Scheduler {
+        fun bindLooper() {}
         fun postDelayed(delayMs: Long, task: Runnable)
         fun cancelAll()
     }
@@ -51,10 +56,20 @@ internal class DirectAudioRecoveryProvider @VisibleForTesting constructor(
     private var delegate: AudioOutputProvider = createDelegate()
     private var clock: Clock = Clock.DEFAULT
     private val listeners = mutableListOf<AudioOutputProvider.Listener>()
-    private val delegateListener = AudioOutputProvider.Listener { notifyFormatSupportChanged() }
+    private val delegateListener = AudioOutputProvider.Listener {
+        val formatConfig = lastDirectFormatConfig
+        if (formatConfig != null) {
+            val level = runCatching { delegate.getFormatSupport(formatConfig).supportLevel }.getOrNull()
+            log("delegate formatSupportChanged (directLevel=$level)")
+        } else {
+            log("delegate formatSupportChanged")
+        }
+        notifyFormatSupportChanged()
+    }
     private var delegateListenerAttached = false
 
     private var lastDirectFormatConfig: FormatConfig? = null
+    @Volatile
     private var released = false
     private var recoveryScheduled = false
     private var recoveryAttempts = 0
@@ -63,16 +78,26 @@ internal class DirectAudioRecoveryProvider @VisibleForTesting constructor(
         delegate.getFormatSupport(formatConfig)
 
     override fun getOutputConfig(formatConfig: FormatConfig): OutputConfig {
+        scheduler.bindLooper()
         val config = delegate.getOutputConfig(formatConfig)
         if (formatConfig.format.sampleMimeType != MimeTypes.AUDIO_RAW &&
             !Util.isEncodingLinearPcm(config.encoding)
         ) {
+            val changed = lastDirectFormatConfig != formatConfig
             lastDirectFormatConfig = formatConfig
+            if (changed) {
+                log(
+                    "direct config enc=${config.encoding} rate=${config.sampleRate} " +
+                        "ch=0x${config.channelMask.toString(16)} buf=${config.bufferSize} " +
+                        "tunnel=${config.isTunneling} sid=${config.audioSessionId}"
+                )
+            }
         }
         return config
     }
 
     override fun getAudioOutput(config: OutputConfig): AudioOutput {
+        scheduler.bindLooper()
         val output = delegate.getAudioOutput(config)
         if (Util.isEncodingLinearPcm(config.encoding)) return output
         // Direct output opened again: drop any pending retry, but keep the attempt count until the
@@ -82,6 +107,7 @@ internal class DirectAudioRecoveryProvider @VisibleForTesting constructor(
     }
 
     override fun addListener(listener: AudioOutputProvider.Listener) {
+        scheduler.bindLooper()
         if (listener !in listeners) listeners.add(listener)
         attachDelegateListenerIfNeeded()
     }
@@ -110,6 +136,35 @@ internal class DirectAudioRecoveryProvider @VisibleForTesting constructor(
         delegate.release()
     }
 
+    /**
+     * Re-checks direct format support on the playback thread (e.g. after returning from Global
+     * Settings or background) and restarts recovery if the delegate is still degraded.
+     */
+    fun retryRecoveryIfNeeded() {
+        if (released) return
+        scheduler.postDelayed(0L, Runnable {
+            if (released || recoveryScheduled) return@Runnable
+            val formatConfig = lastDirectFormatConfig ?: return@Runnable
+            val level = runCatching { delegate.getFormatSupport(formatConfig).supportLevel }.getOrNull()
+            if (level != null && level != AudioOutputProvider.FORMAT_SUPPORTED_DIRECTLY) {
+                log("foreground resume with degraded direct support (level=$level), restarting recovery")
+                recoveryAttempts = 0
+                scheduleNextAttempt()
+            }
+        })
+    }
+
+    private fun log(message: String) {
+        Log.i(TAG, message)
+        onLog?.invoke(message)
+    }
+
+    private fun logWarn(message: String, tr: Throwable? = null) {
+        if (tr != null) Log.w(TAG, message, tr) else Log.w(TAG, message)
+        val suffix = tr?.let { " (${it.javaClass.simpleName}: ${it.message})" }.orEmpty()
+        onLog?.invoke("$message$suffix")
+    }
+
     private fun attachDelegateListenerIfNeeded() {
         if (!delegateListenerAttached && listeners.isNotEmpty()) {
             delegate.addListener(delegateListener)
@@ -127,6 +182,7 @@ internal class DirectAudioRecoveryProvider @VisibleForTesting constructor(
     }
 
     private fun onDirectWriteDead() {
+        scheduler.bindLooper()
         if (released || lastDirectFormatConfig == null || recoveryScheduled) return
         scheduleNextAttempt()
     }
@@ -134,13 +190,13 @@ internal class DirectAudioRecoveryProvider @VisibleForTesting constructor(
     private fun scheduleNextAttempt() {
         if (released || recoveryScheduled) return
         if (recoveryAttempts >= retryDelaysMs.size) {
-            Log.w(TAG, "Direct AudioTrack dead, recovery attempts exhausted ($recoveryAttempts)")
+            logWarn("Direct AudioTrack dead, recovery attempts exhausted ($recoveryAttempts)")
             return
         }
         val delayMs = retryDelaysMs[recoveryAttempts]
         recoveryAttempts++
         recoveryScheduled = true
-        Log.i(TAG, "Direct AudioTrack dead, scheduling passthrough recovery #$recoveryAttempts in ${delayMs}ms")
+        log("Direct AudioTrack dead, scheduling passthrough recovery #$recoveryAttempts in ${delayMs}ms")
         scheduler.postDelayed(delayMs, Runnable { attemptRecovery() })
     }
 
@@ -154,9 +210,9 @@ internal class DirectAudioRecoveryProvider @VisibleForTesting constructor(
         val probeConfig = try {
             val support = fresh.getFormatSupport(formatConfig)
             if (support.supportLevel != AudioOutputProvider.FORMAT_SUPPORTED_DIRECTLY) {
-                Log.i(
-                    TAG,
-                    "Passthrough recovery #$recoveryAttempts: output does not support direct format (level=${support.supportLevel})"
+                log(
+                    "Passthrough recovery #$recoveryAttempts: output does not support direct format " +
+                        "(level=${support.supportLevel})"
                 )
                 fresh.release()
                 scheduleNextAttempt()
@@ -164,14 +220,14 @@ internal class DirectAudioRecoveryProvider @VisibleForTesting constructor(
             }
             fresh.getOutputConfig(formatConfig)
         } catch (e: Exception) {
-            Log.w(TAG, "Passthrough recovery #$recoveryAttempts: format check failed", e)
+            logWarn("Passthrough recovery #$recoveryAttempts: format check failed", e)
             fresh.release()
             scheduleNextAttempt()
             return
         }
 
         if (!probeOutput(probeConfig)) {
-            Log.i(TAG, "Passthrough recovery #$recoveryAttempts: AudioTrack probe failed")
+            log("Passthrough recovery #$recoveryAttempts: AudioTrack probe failed")
             fresh.release()
             scheduleNextAttempt()
             return
@@ -187,7 +243,7 @@ internal class DirectAudioRecoveryProvider @VisibleForTesting constructor(
         delegate = fresh
         attachDelegateListenerIfNeeded()
 
-        Log.i(TAG, "Passthrough recovery #$recoveryAttempts succeeded, requesting track reselection")
+        log("Passthrough recovery #$recoveryAttempts succeeded, requesting track reselection")
         if (settleDelayMs > 0L) {
             scheduler.postDelayed(settleDelayMs, Runnable {
                 if (!released) notifyFormatSupportChanged()
@@ -216,6 +272,7 @@ internal class DirectAudioRecoveryProvider @VisibleForTesting constructor(
                 }
                 handled
             } catch (e: AudioOutput.WriteException) {
+                log("Direct AudioTrack write failed (code=${e.errorCode}, recoverable=${e.isRecoverable})")
                 if (e.isRecoverable) {
                     onDirectWriteDead()
                 }
@@ -225,11 +282,17 @@ internal class DirectAudioRecoveryProvider @VisibleForTesting constructor(
     }
 
     private class LooperScheduler : Scheduler {
+        @Volatile
         private var handler: Handler? = null
 
+        override fun bindLooper() {
+            if (handler == null) {
+                Looper.myLooper()?.let { handler = Handler(it) }
+            }
+        }
+
         override fun postDelayed(delayMs: Long, task: Runnable) {
-            val h = handler ?: Looper.myLooper()?.let { Handler(it) }?.also { handler = it } ?: return
-            h.postDelayed(task, delayMs)
+            handler?.postDelayed(task, delayMs)
         }
 
         override fun cancelAll() {
@@ -244,11 +307,57 @@ internal class DirectAudioRecoveryProvider @VisibleForTesting constructor(
         // Brief pause after probe track release() so AudioFlinger finishes closing DirectOutputThread.
         private const val SETTLE_DELAY_MS = 50L
 
-        fun wrap(createDelegate: () -> AudioOutputProvider): AudioOutputProvider =
-            DirectAudioRecoveryProvider(createDelegate = createDelegate)
+        fun wrap(
+            context: Context,
+            createDelegate: () -> AudioOutputProvider,
+            onLog: ((String) -> Unit)? = null
+        ): DirectAudioRecoveryProvider {
+            val appContext = context.applicationContext
+            val logFn: (String) -> Unit = { msg ->
+                Log.i(TAG, msg)
+                onLog?.invoke(msg)
+            }
+            return DirectAudioRecoveryProvider(
+                createDelegate = createDelegate,
+                probeOutput = { config -> probeAudioTrack(appContext, config, logFn) },
+                onLog = onLog
+            )
+        }
 
-        private fun probeAudioTrack(config: OutputConfig): Boolean {
+        /**
+         * Resolves whether the probe AudioTrack should request HW A/V sync and which session ID to use.
+         * Passing AUDIO_SESSION_ID_GENERATE (0) with FLAG_HW_AV_SYNC can be rejected by Android/HAL,
+         * so allocate a fresh dedicated session ID (avoiding the video decoder's active tunneling session).
+         */
+        @VisibleForTesting
+        internal fun resolveProbeTunnelingSession(
+            isTunneling: Boolean,
+            configSessionId: Int,
+            generateSessionId: () -> Int
+        ): Pair<Boolean, Int> {
+            if (!isTunneling) return false to AudioManager.AUDIO_SESSION_ID_GENERATE
+            val generated = generateSessionId()
+            return when {
+                generated > 0 -> true to generated
+                configSessionId > 0 -> true to configSessionId
+                else -> false to AudioManager.AUDIO_SESSION_ID_GENERATE
+            }
+        }
+
+        private fun probeAudioTrack(
+            context: Context?,
+            config: OutputConfig,
+            onLog: (String) -> Unit
+        ): Boolean {
             var track: AudioTrack? = null
+            val (useTunneling, sessionId) = resolveProbeTunnelingSession(
+                isTunneling = config.isTunneling,
+                configSessionId = config.audioSessionId,
+                generateSessionId = {
+                    val am = context?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                    am?.generateAudioSessionId() ?: AudioManager.ERROR
+                }
+            )
             return try {
                 @Suppress("WrongConstant")
                 val audioFormat = AudioFormat.Builder()
@@ -256,7 +365,7 @@ internal class DirectAudioRecoveryProvider @VisibleForTesting constructor(
                     .setChannelMask(config.channelMask)
                     .setEncoding(config.encoding)
                     .build()
-                val attributes = if (config.isTunneling) {
+                val attributes = if (useTunneling) {
                     PlatformAudioAttributes.Builder()
                         .setContentType(PlatformAudioAttributes.CONTENT_TYPE_MOVIE)
                         .setFlags(PlatformAudioAttributes.FLAG_HW_AV_SYNC)
@@ -270,14 +379,25 @@ internal class DirectAudioRecoveryProvider @VisibleForTesting constructor(
                     .setAudioFormat(audioFormat)
                     .setTransferMode(AudioTrack.MODE_STREAM)
                     .setBufferSizeInBytes(config.bufferSize)
-                    .setSessionId(AudioManager.AUDIO_SESSION_ID_GENERATE)
+                    .setSessionId(sessionId)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     builder.setOffloadedPlayback(config.isOffload)
                 }
                 track = builder.build()
-                track.state == AudioTrack.STATE_INITIALIZED
+                val ok = track.state == AudioTrack.STATE_INITIALIZED
+                if (!ok) {
+                    onLog(
+                        "probe state=${track.state} enc=${config.encoding} rate=${config.sampleRate} " +
+                            "ch=0x${config.channelMask.toString(16)} tunnel=$useTunneling sid=$sessionId"
+                    )
+                }
+                ok
             } catch (e: Exception) {
-                Log.d(TAG, "AudioTrack probe failed: ${e.message}")
+                onLog(
+                    "probe failed (${e.javaClass.simpleName}: ${e.message}) " +
+                        "enc=${config.encoding} rate=${config.sampleRate} " +
+                        "ch=0x${config.channelMask.toString(16)} tunnel=$useTunneling sid=$sessionId"
+                )
                 false
             } finally {
                 runCatching { track?.release() }

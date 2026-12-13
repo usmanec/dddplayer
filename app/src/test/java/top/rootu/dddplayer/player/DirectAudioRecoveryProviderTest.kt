@@ -1,6 +1,7 @@
 package top.rootu.dddplayer.player
 
 import android.media.AudioFormat
+import android.media.AudioManager
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.Format
@@ -381,5 +382,102 @@ class DirectAudioRecoveryProviderTest {
         provider.release()
         assertTrue(scheduler.scheduled.isEmpty())
         assertTrue(delegates[0].released)
+    }
+
+    @Test
+    fun retryRecoveryIfNeededRestartsAfterRetriesExhausted() {
+        val scheduler = FakeScheduler()
+        val delegates = mutableListOf<FakeDelegate>()
+        var hdmiReady = false
+        val logs = mutableListOf<String>()
+        val provider = DirectAudioRecoveryProvider(
+            createDelegate = {
+                val supports = delegates.isEmpty() || hdmiReady
+                FakeDelegate(supportsDirect = supports) { d, _ ->
+                    FakeAudioOutput {
+                        d.supportsDirect = false
+                        throw AudioOutput.WriteException(-6, true)
+                    }
+                }.also { delegates += it }
+            },
+            probeOutput = { true },
+            scheduler = scheduler,
+            retryDelaysMs = longArrayOf(500L, 1000L),
+            settleDelayMs = 0L,
+            onLog = { logs += it }
+        )
+
+        var formatChanges = 0
+        provider.addListener { formatChanges++ }
+        val ac3 = ac3FormatConfig()
+        val output = provider.getAudioOutput(provider.getOutputConfig(ac3))
+        assertThrows(AudioOutput.WriteException::class.java) { output.write(sampleBuffer(), 1, 0L) }
+
+        // Exhaust all retries while HDMI is still unavailable (e.g. while in Global Settings)
+        assertEquals(500L, scheduler.runNext())
+        assertEquals(1000L, scheduler.runNext())
+        assertTrue(scheduler.scheduled.isEmpty())
+        assertEquals(0, formatChanges)
+
+        // User returns to foreground: HDMI is ready again, retryRecoveryIfNeeded restarts recovery
+        hdmiReady = true
+        provider.retryRecoveryIfNeeded()
+        assertEquals(0L, scheduler.runNext())
+        assertEquals(500L, scheduler.runNext())
+        assertEquals(1, formatChanges)
+        assertEquals(AudioOutputProvider.FORMAT_SUPPORTED_DIRECTLY, provider.getFormatSupport(ac3).supportLevel)
+        assertTrue(logs.any { it.contains("foreground resume") })
+        assertTrue(logs.any { it.contains("succeeded") })
+    }
+
+    @Test
+    fun retryRecoveryIfNeededIsNoOpWhenDirectAlreadySupported() {
+        val scheduler = FakeScheduler()
+        val provider = DirectAudioRecoveryProvider(
+            createDelegate = { FakeDelegate(supportsDirect = true) },
+            probeOutput = { true },
+            scheduler = scheduler
+        )
+        provider.getAudioOutput(provider.getOutputConfig(ac3FormatConfig()))
+
+        provider.retryRecoveryIfNeeded()
+        assertEquals(0L, scheduler.runNext())
+        assertTrue(scheduler.scheduled.isEmpty())
+    }
+
+    @Test
+    fun resolveProbeTunnelingSessionUsesFreshGeneratedSessionId() {
+        assertEquals(
+            false to AudioManager.AUDIO_SESSION_ID_GENERATE,
+            DirectAudioRecoveryProvider.resolveProbeTunnelingSession(
+                isTunneling = false,
+                configSessionId = 42,
+                generateSessionId = { 99 }
+            )
+        )
+        assertEquals(
+            true to 99,
+            DirectAudioRecoveryProvider.resolveProbeTunnelingSession(
+                isTunneling = true,
+                configSessionId = 42,
+                generateSessionId = { 99 }
+            )
+        )
+        assertEquals(
+            true to 42,
+            DirectAudioRecoveryProvider.resolveProbeTunnelingSession(
+                isTunneling = true,
+                configSessionId = 42,
+                generateSessionId = { AudioManager.ERROR }
+            )
+        )
+        assertEquals(
+            false to AudioManager.AUDIO_SESSION_ID_GENERATE,
+            DirectAudioRecoveryProvider.resolveProbeTunnelingSession(
+                isTunneling = true,
+                configSessionId = AudioManager.AUDIO_SESSION_ID_GENERATE,
+                generateSessionId = { AudioManager.ERROR }
+            )
+        )
     }
 }

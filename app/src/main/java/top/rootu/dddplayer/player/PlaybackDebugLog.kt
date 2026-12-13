@@ -15,15 +15,19 @@ import android.system.OsConstants
 import android.util.Log
 import android.view.WindowManager
 import android.widget.Toast
+import androidx.annotation.OptIn
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.exoplayer.audio.AudioSink
 import top.rootu.dddplayer.BuildConfig
 import top.rootu.dddplayer.logic.PlaybackLogLogic
+import top.rootu.dddplayer.utils.MediaFormatHelper
 import java.io.File
 import java.io.PrintWriter
 import java.text.SimpleDateFormat
@@ -36,6 +40,7 @@ import java.util.Locale
  * По нему видно, во что упирается видео, без пересказа пользователя. Пишется на главном потоке раз в секунду:
  * чтение /proc и одна строка в файл занимают миллисекунды.
  */
+@OptIn(UnstableApi::class)
 class PlaybackDebugLog(
     private val context: Context,
     private val player: ExoPlayer,
@@ -141,6 +146,15 @@ class PlaybackDebugLog(
     private fun elapsed(): String = "%6.1f".format(Locale.US, (SystemClock.elapsedRealtime() - startMs) / 1000f)
 
     private fun event(text: String) = write("! ${elapsed()} с  $text")
+
+    /** Appends a custom diagnostic event line from any thread. */
+    fun logEvent(text: String) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            event(text)
+        } else {
+            handler.post { event(text) }
+        }
+    }
 
     // --- файл ---
 
@@ -470,6 +484,30 @@ class PlaybackDebugLog(
     override fun onAudioUnderrun(eventTime: AnalyticsListener.EventTime, bufferSize: Int, bufferSizeMs: Long, elapsedSinceLastFeedMs: Long) {
         audioUnderruns++
         event("звук прервался: буфер $bufferSizeMs мс, данных не было $elapsedSinceLastFeedMs мс")
+    }
+
+    override fun onAudioTrackInitialized(
+        eventTime: AnalyticsListener.EventTime,
+        audioTrackConfig: AudioSink.AudioTrackConfig
+    ) {
+        val enc = MediaFormatHelper.getAudioCodecName(audioTrackConfig.encoding)
+        val ch = MediaFormatHelper.getChannelConfigString(audioTrackConfig.channelConfig)
+        event(
+            "AudioTrack init: $enc $ch (enc=${audioTrackConfig.encoding}, ${audioTrackConfig.sampleRate} Гц, " +
+                "buf=${audioTrackConfig.bufferSize}, tunnel=${audioTrackConfig.tunneling}, offload=${audioTrackConfig.offload})"
+        )
+    }
+
+    override fun onAudioTrackReleased(
+        eventTime: AnalyticsListener.EventTime,
+        audioTrackConfig: AudioSink.AudioTrackConfig
+    ) {
+        val enc = MediaFormatHelper.getAudioCodecName(audioTrackConfig.encoding)
+        event("AudioTrack release: $enc (enc=${audioTrackConfig.encoding}, tunnel=${audioTrackConfig.tunneling})")
+    }
+
+    override fun onAudioSinkError(eventTime: AnalyticsListener.EventTime, audioSinkError: Exception) {
+        event("AudioSink error: ${audioSinkError.javaClass.simpleName}: ${audioSinkError.message}")
     }
 
     override fun onPositionDiscontinuity(

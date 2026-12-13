@@ -128,6 +128,7 @@ class PlayerManager(
     private var loudnessEnhancer: LoudnessEnhancer? = null
     private var iecSink: IecCarrierSink? = null
     private var transcodingSink: TranscodingAudioSink? = null
+    private val directAudioRecoveryProviders = mutableListOf<DirectAudioRecoveryProvider>()
 
     // Задержки звука и субтитров (мс) живут в менеджере, чтобы переживать пересоздание плеера
     private val audioSinks = mutableListOf<DelayedAudioSink>()
@@ -154,8 +155,9 @@ class PlayerManager(
     private var currentWindowIndex = 0
     private var currentPosition = 0L
     private var currentMediaItems: List<Media3MediaItem> = emptyList()
-    // Рендерер dav1d текущего плеера (для журнала) и журнал воспроизведения
+    // Renderers and playback debug log for the current player instance
     private var av1Renderer: Av1LightRenderer? = null
+    @Volatile
     private var debugLog: PlaybackDebugLog? = null
     // Заголовки (Referer, Cookie, User-Agent и т.п.) каждого видео по mediaId: у элементов плейлиста они свои
     private var headersByMediaId: Map<String, Map<String, String>> = emptyMap()
@@ -191,14 +193,16 @@ class PlayerManager(
     private var passthroughPolicy: ((Format) -> Boolean)? = null
     // Звук идет через декодер (у рендерера проброса декодера нет)
     private var audioDecoderActive = false
-    // За это видео проброс уже работал. Достовернее, чем опрос AudioCapabilities: на Android 6-9 он
-    // собирается по системным флагам, и те могут врать в обе стороны.
-    private var sawDirectAudio = false
+    // Passthrough already worked for this video. More reliable than querying AudioCapabilities on
+    // Android 6-9, where system flags can be inaccurate in both directions.
+    @Volatile
+    var sawDirectAudio = false
+        private set
 
     /**
-     * Звук декодируется, хотя до этого шел напрямую и настройки разрешают проброс. Так бывает после
-     * смены режима HDMI (AFR): AudioTrack обрывается, Media3 считает выход стерео PCM до следующего
-     * события HDMI, а Amlogic его не присылает.
+     * Audio is being decoded even though passthrough worked earlier and settings allow it.
+     * Happens after an HDMI mode switch (AFR) when AudioTrack dies and Media3 drops capabilities
+     * to stereo PCM until a follow-up HDMI event that Amlogic never sends.
      */
     fun isPassthroughLostToDecoder(): Boolean {
         val format = exoPlayer?.audioFormat ?: return false
@@ -206,7 +210,12 @@ class PlayerManager(
         return passthroughPolicy?.invoke(format) == true
     }
 
-    /** Новое видео: проброс считается не виденным, пока не откроется прямой выход. */
+    /** Re-checks degraded direct audio providers on foreground resume (e.g. from Global Settings). */
+    fun retryDirectAudioRecovery() {
+        directAudioRecoveryProviders.forEach { it.retryRecoveryIfNeeded() }
+    }
+
+    /** New video: direct output is treated as unseen until a bitstream track opens. */
     fun resetDirectAudioSeen() {
         sawDirectAudio = false
     }
@@ -574,7 +583,11 @@ class PlayerManager(
                     .setEnableFloatOutput(enableFloatOutput)
                     .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
                     .setAudioOutputProvider(
-                        DirectAudioRecoveryProvider.wrap { AudioTrackWakeFix.defaultProvider(context) }
+                        DirectAudioRecoveryProvider.wrap(
+                            context = appContext,
+                            createDelegate = { AudioTrackWakeFix.defaultProvider(context) },
+                            onLog = { msg -> debugLog?.logEvent("DirectAudioRecovery: $msg") }
+                        ).also { directAudioRecoveryProviders.add(it) }
                     )
                     .build()
 
@@ -638,13 +651,17 @@ class PlayerManager(
                         .setEnableAudioOutputPlaybackParameters(true)
                         .setEnableFloatOutput(false) // Важно для стабильности Downmix на старых чипах
                         .setAudioOutputProvider(
-                            DirectAudioRecoveryProvider.wrap {
-                                AudioTrackWakeFix.wrap(
-                                    AudioTrackAudioOutputProvider.Builder(appContext)
-                                        .setAudioTrackBufferSizeProvider(bufferSizeProvider)
-                                        .build()
-                                )
-                            }
+                            DirectAudioRecoveryProvider.wrap(
+                                context = appContext,
+                                createDelegate = {
+                                    AudioTrackWakeFix.wrap(
+                                        AudioTrackAudioOutputProvider.Builder(appContext)
+                                            .setAudioTrackBufferSizeProvider(bufferSizeProvider)
+                                            .build()
+                                    )
+                                },
+                                onLog = { msg -> debugLog?.logEvent("DirectAudioRecovery: $msg") }
+                            ).also { directAudioRecoveryProviders.add(it) }
                         ) // Ограничиваем аудиобуффер, чтобы не упасть по памяти
 
                     val mixingProcessor = ChannelMixingAudioProcessor()
@@ -1346,6 +1363,7 @@ class PlayerManager(
         exoPlayer = null
         audioSinks.clear()
         textRenderers.clear()
+        directAudioRecoveryProviders.clear()
 
         // Зануляем коллбеки ТОЛЬКО если это полное уничтожение плеера (выход из приложения),
         // чтобы не сломать "горячую перезагрузку" при смене настроек.
