@@ -203,7 +203,8 @@ ParsingDataSource → PrefetchingDataSource → DefaultDataSource (file/content/
 - После смены режима HDMI согласуется заново, и битстрим-выход (проброс, перекодирование в AC3/E-AC3, несущая
   IEC 61937), открытый до этого, на части устройств молчит. Поэтому, когда экран реально переключился
   (`AutoFrameRateListener.onModeApplied`), он пересоздается (`PlayerManager.refreshDirectAudioOutput`).
-  Декодированный PCM не затрагивается.
+  Декодированный PCM не затрагивается. Если же выход умер или плеер уже ушел в PCM, проброс на месте
+  восстанавливает `DirectAudioRecoveryProvider` (пробный AudioTrack).
 
 ## Обновления
 
