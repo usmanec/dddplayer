@@ -37,6 +37,9 @@ class SettingsRepository private constructor(context: Context) {
     // Серверы SMB с паролями — отдельный файл, исключенный из резервных копий (res/xml/backup_rules*.xml)
     private val smbPrefs: SharedPreferences =
         context.getSharedPreferences(SMB_PREFS, Context.MODE_PRIVATE)
+    // TorBox API key — excluded from cloud backup and device transfer (res/xml/backup_rules*.xml)
+    private val torBoxPrefs: SharedPreferences =
+        context.getSharedPreferences(TORBOX_PREFS, Context.MODE_PRIVATE)
 
     init {
         // До любого чтения или сброса настроек: сброс иначе сотрет серверы, еще лежащие в global_prefs
@@ -157,6 +160,7 @@ class SettingsRepository private constructor(context: Context) {
 
         // Не настройки, а данные пользователя: сброс настроек их сохраняет
         const val SMB_PREFS = "smb_prefs"
+        const val TORBOX_PREFS = "torbox_prefs"
         // Раздач за неделю - до сотни
         const val MAX_TORRENT_HISTORY = 100
 
@@ -376,6 +380,25 @@ class SettingsRepository private constructor(context: Context) {
         saveTorrentHistory((listOf(entry) + getTorrentHistory().filter { it.hash != entry.hash }).take(MAX_TORRENT_HISTORY))
 
     fun removeTorrentHistory(hash: String) = saveTorrentHistory(getTorrentHistory().filter { it.hash != hash })
+
+    // --- TorBox ---
+    fun getTorBoxApiKey(): String = torBoxPrefs.getString("api_key", "")?.trim().orEmpty()
+
+    fun setTorBoxApiKey(apiKey: String) {
+        val trimmed = apiKey.trim()
+        torBoxPrefs.edit {
+            if (trimmed.isEmpty()) remove("api_key") else putString("api_key", trimmed)
+        }
+    }
+
+    fun hasTorBoxApiKey(): Boolean = getTorBoxApiKey().isNotEmpty()
+
+    /** Route opened magnet links and .torrent files through TorBox instead of the built-in client. */
+    fun isTorBoxOpenTorrentsEnabled(): Boolean = prefs.getBoolean("torbox_open_torrents", false)
+
+    fun setTorBoxOpenTorrentsEnabled(enabled: Boolean) = prefs.edit { putBoolean("torbox_open_torrents", enabled) }
+
+    fun shouldUseTorBoxForTorrents(): Boolean = isTorBoxOpenTorrentsEnabled() && hasTorBoxApiKey()
 
     // Последний канал M3U плейлиста (восстанавливается только по точному URI)
     fun getLastPlayedChannelUri(): String? = prefs.getString("last_channel_uri", null)

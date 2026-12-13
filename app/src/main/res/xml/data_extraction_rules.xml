@@ -5,10 +5,12 @@
         <include domain="sharedpref" path="." />
         <include domain="database" path="." />
         <exclude domain="sharedpref" path="smb_prefs.xml" />
+        <exclude domain="sharedpref" path="torbox_prefs.xml" />
     </cloud-backup>
     <device-transfer>
         <include domain="sharedpref" path="." />
         <include domain="database" path="." />
         <exclude domain="sharedpref" path="smb_prefs.xml" />
+        <exclude domain="sharedpref" path="torbox_prefs.xml" />
     </device-transfer>
 </data-extraction-rules>

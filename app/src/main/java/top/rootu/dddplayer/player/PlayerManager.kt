@@ -21,6 +21,7 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
 import androidx.media3.common.audio.ChannelMixingAudioProcessor
 import androidx.media3.common.util.Util
+import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
@@ -63,6 +64,7 @@ import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import androidx.media3.extractor.ts.TsExtractor
 import androidx.media3.session.MediaSession
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
@@ -78,10 +80,15 @@ import top.rootu.dddplayer.logic.DolbyVisionLogic
 import top.rootu.dddplayer.logic.TrackLogic
 import top.rootu.dddplayer.logic.M3uParser
 import top.rootu.dddplayer.logic.StreamTypeLogic
+import top.rootu.dddplayer.logic.TorBoxApiException
+import top.rootu.dddplayer.logic.TorBoxLogic
+import top.rootu.dddplayer.logic.TorBoxTorrent
 import top.rootu.dddplayer.logic.TorrentLogic
 import top.rootu.dddplayer.logic.UnifiedMetadataReader
 import top.rootu.dddplayer.model.MediaItem
+import top.rootu.dddplayer.model.SubtitleItem
 import top.rootu.dddplayer.utils.MediaFormatHelper
+import java.io.IOException
 import java.io.InputStream
 import java.security.SecureRandom
 import java.security.cert.X509Certificate
@@ -311,7 +318,7 @@ class PlayerManager(
         val itemHeaders = requestHeaders(headers)
         return ParsingDataSourceFactory(
             upstreamFactory = ResolvingDataSource.Factory(prefetchingDataSourceFactory) { dataSpec ->
-                dataSpec.withAdditionalHeaders(itemHeaders)
+                resolveTorBoxDataSpec(dataSpec).withAdditionalHeaders(itemHeaders)
             },
             onMetadataParsed = { metadataMap ->
                 currentTrackInfo = metadataMap
@@ -1131,40 +1138,196 @@ class PlayerManager(
     }
 
     /**
-     * Раскрывает magnet/.torrent в плейлист видеофайлов раздачи (torrent://...).
-     * @return null - метаданные не получены или в раздаче нет видео.
+     * Resolves `torbox://<torrentId>/<fileId>/<name>` to a temporary TorBox CDN URL on demand.
      */
-    suspend fun expandTorrent(item: MediaItem): List<MediaItem>? = withContext(Dispatchers.IO) {
-        try {
+    private fun resolveTorBoxDataSpec(dataSpec: DataSpec): DataSpec {
+        val ref = TorBoxLogic.parseUri(dataSpec.uri) ?: return dataSpec
+        val apiKey = settingsRepo.getTorBoxApiKey()
+        if (apiKey.isBlank()) {
+            throw IOException(appContext.getString(R.string.torbox_error_no_api_key))
+        }
+        val directUrl = TorBoxClient.requestDownloadUrl(apiKey, ref.torrentId, ref.fileId)
+        return dataSpec.withUri(directUrl.toUri())
+    }
+
+    /** Result of expanding a magnet link or `.torrent` file into playable video items. */
+    sealed class TorrentExpansion {
+        data class Local(val items: List<MediaItem>, val hash: String) : TorrentExpansion()
+        data class TorBox(val items: List<MediaItem>, val torrentId: Int, val name: String) : TorrentExpansion()
+        data class Error(val message: String) : TorrentExpansion()
+    }
+
+    /**
+     * Expands a magnet link or `.torrent` file into a video playlist.
+     * Routes through TorBox when enabled and configured, otherwise uses the built-in libtorrent engine.
+     */
+    suspend fun expandTorrent(
+        item: MediaItem,
+        onStatus: ((String) -> Unit)? = null
+    ): TorrentExpansion? = withContext(Dispatchers.IO) {
+        if (settingsRepo.shouldUseTorBoxForTorrents()) {
+            return@withContext expandTorrentViaTorBox(item, onStatus)
+        }
+        expandTorrentLocally(item)
+    }
+
+    private fun expandTorrentLocally(item: MediaItem): TorrentExpansion? {
+        return try {
             val (hash, info) = if (item.uri.scheme.equals("magnet", ignoreCase = true)) {
                 TorrentEngine.openMagnet(item.uri.toString())
             } else {
-                val info = readTorrentFile(item)?.let { TorrentInfo(it) } ?: return@withContext null
+                val info = readTorrentFile(item)?.let { TorrentInfo(it) } ?: return null
                 TorrentEngine.openTorrent(info) to info
             }
             val storage = info.files()
             val paths = (0 until storage.numFiles()).map { storage.filePath(it) }
-            // Файл .torrent из content:// после перезапуска не откроется: в историю - magnet по хешу
+            // .torrent from content:// cannot be reopened after restart: store magnet by hash
             val scheme = item.uri.scheme?.lowercase()
             val historyUri = if (scheme == "magnet" || scheme == "http" || scheme == "https") item.uri.toString()
             else TorrentLogic.magnetForHash(hash)
             settingsRepo.recordTorrentHistory(TorrentHistoryEntry(hash, info.name(), historyUri))
-            TorrentLogic.videoFileIndices(paths).map { index ->
+            val items = TorrentLogic.videoFileIndices(paths).map { index ->
                 val name = storage.fileName(index)
                 MediaItem(
                     uri = TorrentLogic.buildUri(hash, index, name),
                     title = name.substringBeforeLast('.'),
                     filename = name
                 )
-            }.ifEmpty { null }
+            }
+            if (items.isEmpty()) null else TorrentExpansion.Local(items, hash)
         } catch (e: Exception) {
             Log.w("PlayerManager", "Torrent open failed: ${e.message}")
             null
         } catch (e: LinkageError) {
-            // Нативный libtorrent4j не загрузился (старый Android без нужных функций libc): без этого плеер падал целиком
+            // Native libtorrent4j failed to load on older Android: report cleanly instead of crashing
             Log.e("PlayerManager", "Torrent engine failed to load", e)
             torrentEngineFailed = true
             null
+        }
+    }
+
+    private suspend fun expandTorrentViaTorBox(
+        item: MediaItem,
+        onStatus: ((String) -> Unit)?
+    ): TorrentExpansion {
+        val apiKey = settingsRepo.getTorBoxApiKey()
+        if (apiKey.isBlank()) {
+            return TorrentExpansion.Error(appContext.getString(R.string.torbox_error_no_api_key))
+        }
+        return try {
+            onStatus?.invoke(appContext.getString(R.string.torbox_status_connecting))
+            val isMagnet = item.uri.scheme.equals("magnet", ignoreCase = true)
+            var torrent: TorBoxTorrent? = null
+            var torrentId: Int? = null
+            var hash: String? = null
+
+            if (isMagnet) {
+                val magnetUri = item.uri.toString()
+                hash = TorBoxLogic.extractMagnetInfoHash(magnetUri)
+                if (hash != null) {
+                    torrent = TorBoxClient.listTorrents(apiKey, bypassCache = true)
+                        .firstOrNull { it.hash.equals(hash, ignoreCase = true) }
+                    torrentId = torrent?.id
+                }
+                if (torrent == null) {
+                    onStatus?.invoke(appContext.getString(R.string.torbox_status_adding))
+                    try {
+                        val created = TorBoxClient.createTorrentFromMagnet(apiKey, magnetUri)
+                        torrentId = created.torrentId
+                        hash = created.hash ?: hash
+                    } catch (e: TorBoxApiException) {
+                        if (TorBoxLogic.isDuplicateTorrentError(e) && hash != null) {
+                            torrent = TorBoxClient.listTorrents(apiKey, bypassCache = true)
+                                .firstOrNull { it.hash.equals(hash, ignoreCase = true) }
+                            torrentId = torrent?.id
+                        } else {
+                            throw e
+                        }
+                    }
+                }
+            } else {
+                val bytes = readTorrentFile(item)
+                    ?: return TorrentExpansion.Error(appContext.getString(R.string.torbox_error_read_torrent))
+                onStatus?.invoke(appContext.getString(R.string.torbox_status_adding))
+                val fileName = item.filename ?: item.title ?: "torrent.torrent"
+                try {
+                    val created = TorBoxClient.createTorrentFromBytes(apiKey, bytes, fileName)
+                    torrentId = created.torrentId
+                    hash = created.hash
+                } catch (e: TorBoxApiException) {
+                    if (TorBoxLogic.isDuplicateTorrentError(e)) {
+                        hash = try {
+                            TorrentInfo(bytes).infoHash().toHex().lowercase()
+                        } catch (_: Throwable) {
+                            null
+                        }
+                        if (hash != null) {
+                            torrent = TorBoxClient.listTorrents(apiKey, bypassCache = true)
+                                .firstOrNull { it.hash.equals(hash, ignoreCase = true) }
+                            torrentId = torrent?.id
+                        }
+                    }
+                    if (torrent == null && torrentId == null) throw e
+                }
+            }
+
+            // Wait for TorBox to populate files and finish caching/downloading (up to 60s)
+            val maxPolls = 30
+            for (attempt in 0..maxPolls) {
+                if (torrent == null || !torrent.isReady || torrent.files.isEmpty()) {
+                    torrent = when {
+                        torrentId != null -> TorBoxClient.getTorrent(apiKey, torrentId, bypassCache = true)
+                        hash != null -> TorBoxClient.listTorrents(apiKey, bypassCache = true)
+                            .firstOrNull { it.hash.equals(hash, ignoreCase = true) }
+                        else -> null
+                    }
+                    if (torrent != null) torrentId = torrent.id
+                }
+                if (torrent != null && torrent.isReady && torrent.files.isNotEmpty()) break
+                if (attempt < maxPolls) {
+                    val statusMsg = if (torrent != null && torrent.progressPercent > 0) {
+                        appContext.getString(R.string.torbox_status_downloading, torrent.progressPercent)
+                    } else {
+                        appContext.getString(R.string.torbox_status_preparing)
+                    }
+                    onStatus?.invoke(statusMsg)
+                    delay(2000L)
+                }
+            }
+
+            val resolved = torrent
+                ?: return TorrentExpansion.Error(appContext.getString(R.string.torbox_error_not_found))
+            if (!resolved.isReady) {
+                return TorrentExpansion.Error(
+                    appContext.getString(R.string.torbox_status_added_downloading, resolved.progressPercent)
+                )
+            }
+            val videos = resolved.videoFiles()
+            if (videos.isEmpty()) {
+                return TorrentExpansion.Error(appContext.getString(R.string.torbox_no_videos))
+            }
+            val mediaItems = videos.map { file ->
+                val subs = TorBoxLogic.subtitlesFor(file, resolved.files).map { sub ->
+                    SubtitleItem(
+                        uri = TorBoxLogic.buildUri(resolved.id, sub.id, sub.displayName),
+                        name = sub.displayName,
+                        filename = sub.displayName
+                    )
+                }
+                MediaItem(
+                    uri = TorBoxLogic.buildUri(resolved.id, file.id, file.displayName),
+                    title = file.displayName.substringBeforeLast('.'),
+                    filename = file.displayName,
+                    subtitles = subs
+                )
+            }
+            TorrentExpansion.TorBox(mediaItems, resolved.id, resolved.name)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("PlayerManager", "TorBox torrent open failed: ${e.message}")
+            val message = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
+            TorrentExpansion.Error(appContext.getString(R.string.torbox_error, message))
         }
     }
 

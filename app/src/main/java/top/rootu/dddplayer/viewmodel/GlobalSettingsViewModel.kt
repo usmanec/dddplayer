@@ -13,6 +13,7 @@ import top.rootu.dddplayer.logic.SkipSegmentsLogic
 import top.rootu.dddplayer.logic.AudioMixerLogic
 import top.rootu.dddplayer.model.AudioTrackStat
 import top.rootu.dddplayer.model.StereoOutputMode
+import top.rootu.dddplayer.player.TorBoxClient
 
 /**
  * ViewModel для управления всеми глобальными настройками приложения.
@@ -212,6 +213,29 @@ class GlobalSettingsViewModel(application: Application) : AndroidViewModel(appli
     fun toggleLiveMode(enabled: Boolean) {
         repository.setLiveModeEnabled(enabled)
         _isLiveModeEnabled.value = enabled
+    }
+
+    // --- TorBox Settings ---
+    private val _torBoxApiKey = MutableLiveData(repository.getTorBoxApiKey())
+    val torBoxApiKey: LiveData<String> = _torBoxApiKey
+
+    private val _isTorBoxOpenTorrentsEnabled = MutableLiveData(repository.isTorBoxOpenTorrentsEnabled())
+    val isTorBoxOpenTorrentsEnabled: LiveData<Boolean> = _isTorBoxOpenTorrentsEnabled
+
+    fun setTorBoxApiKey(apiKey: String) {
+        repository.setTorBoxApiKey(apiKey)
+        TorBoxClient.clearCache()
+        _torBoxApiKey.value = repository.getTorBoxApiKey()
+    }
+
+    fun toggleTorBoxOpenTorrents(enabled: Boolean) {
+        repository.setTorBoxOpenTorrentsEnabled(enabled)
+        _isTorBoxOpenTorrentsEnabled.value = enabled
+    }
+
+    fun refreshTorBoxState() {
+        _torBoxApiKey.value = repository.getTorBoxApiKey()
+        _isTorBoxOpenTorrentsEnabled.value = repository.isTorBoxOpenTorrentsEnabled()
     }
 
     // 3D режим по умолчанию: null - "Не обрабатывать" (без автоопределения стереопары), иначе вывод

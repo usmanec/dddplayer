@@ -488,4 +488,33 @@ class SettingsRepositoryTest {
         assertEquals("none", r.getRemoteKeyId(top.rootu.dddplayer.logic.RemoteKeyLogic.Slot.PREV_SEGMENT))
         assertFalse(prefs.contains("page_up_action"))
     }
+
+    @Test
+    fun `torbox api key is stored outside global prefs and routing requires both key and toggle`() {
+        val repo = repo()
+        assertEquals("", repo.getTorBoxApiKey())
+        assertFalse(repo.hasTorBoxApiKey())
+        assertFalse(repo.isTorBoxOpenTorrentsEnabled())
+        assertFalse(repo.shouldUseTorBoxForTorrents())
+
+        // Enabling toggle without an API key does not activate TorBox routing
+        repo.setTorBoxOpenTorrentsEnabled(true)
+        assertTrue(repo.isTorBoxOpenTorrentsEnabled())
+        assertFalse(repo.shouldUseTorBoxForTorrents())
+
+        repo.setTorBoxApiKey("  tb-secret-key-1234  ")
+        assertEquals("tb-secret-key-1234", repo.getTorBoxApiKey())
+        assertTrue(repo.hasTorBoxApiKey())
+        assertTrue(repo.shouldUseTorBoxForTorrents())
+        assertFalse(prefs.contains("api_key"))
+
+        // Resetting settings keeps the TorBox API key (stored in torbox_prefs) and resets the toggle
+        repo.resetAllSettings()
+        assertEquals("tb-secret-key-1234", repo.getTorBoxApiKey())
+        assertFalse(repo.isTorBoxOpenTorrentsEnabled())
+        assertFalse(repo.shouldUseTorBoxForTorrents())
+
+        repo.setTorBoxApiKey("")
+        assertFalse(repo.hasTorBoxApiKey())
+    }
 }

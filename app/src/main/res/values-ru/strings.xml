@@ -668,4 +668,40 @@
     <string name="pref_av1_relief_desc">Когда встроенный декодер AV1 (dav1d) не успевает, он пропускает кадры, от которых ничего не зависит, зерно, а затем фильтры, пока не догонит. Помогает слабым ТВ-приставкам, на быстрых устройствах не срабатывает</string>
     <string name="pref_playback_log">Журнал воспроизведения</string>
     <string name="pref_playback_log_desc">Для разработчика: пока идет видео, раз в секунду пишет кадры, загрузку процессора и события декодера в Download/DDD-logs</string>
+
+    <!-- TorBox -->
+    <string name="torbox_title">TorBox</string>
+    <string name="torbox_connect_title">Подключить TorBox</string>
+    <string name="torbox_api_key_desc">Введите API-ключ из torbox.app/settings, чтобы просматривать и воспроизводить торренты из вашего аккаунта</string>
+    <string name="torbox_api_key_hint">API-ключ TorBox</string>
+    <string name="torbox_api_key_empty">Введите API-ключ TorBox</string>
+    <string name="torbox_connect">Подключить</string>
+    <string name="torbox_disconnect">Отключить</string>
+    <string name="torbox_connected">TorBox подключён</string>
+    <string name="torbox_connected_as">TorBox подключён (%1$s)</string>
+    <string name="torbox_disconnected">TorBox отключён</string>
+    <string name="torbox_not_connected">Не подключён</string>
+    <string name="home_torbox_connect_desc">Подключить по API-ключу</string>
+    <string name="home_torbox_connected">Аккаунт подключён · Долгое нажатие — настройки</string>
+    <string name="home_torbox_connected_torrents">Аккаунт подключён · Торренты через TorBox</string>
+    <string name="torbox_refresh">Обновить список</string>
+    <string name="torbox_empty">В аккаунте TorBox пока нет торрентов</string>
+    <string name="torbox_video_count">Видео: %1$d</string>
+    <string name="torbox_no_videos">В этой раздаче нет видеофайлов</string>
+    <string name="torbox_not_ready_toast">Раздача ещё загружается на TorBox (%1$d%%)</string>
+    <string name="torbox_state_on">Вкл</string>
+    <string name="torbox_state_off">Выкл</string>
+    <string name="pref_torbox_api_key">API-ключ TorBox</string>
+    <string name="pref_torbox_api_key_desc">Подключите аккаунт TorBox для просмотра облачных торрентов</string>
+    <string name="pref_torbox_open_torrents">Открывать торренты через TorBox</string>
+    <string name="pref_torbox_open_torrents_desc">Отправлять открытые magnet-ссылки и .torrent-файлы в TorBox вместо встроенного торрент-клиента</string>
+    <string name="torbox_error">TorBox: %1$s</string>
+    <string name="torbox_error_no_api_key">API-ключ TorBox не указан</string>
+    <string name="torbox_error_read_torrent">Не удалось прочитать файл .torrent</string>
+    <string name="torbox_error_not_found">Раздача не найдена в TorBox</string>
+    <string name="torbox_status_connecting">TorBox: подключение…</string>
+    <string name="torbox_status_adding">TorBox: добавление раздачи…</string>
+    <string name="torbox_status_preparing">TorBox: подготовка файлов…</string>
+    <string name="torbox_status_downloading">TorBox: загрузка %1$d%%…</string>
+    <string name="torbox_status_added_downloading">Раздача добавлена в TorBox и ещё загружается (%1$d%%). Откройте её в разделе TorBox на главном экране, когда будет готова.</string>
 </resources>
