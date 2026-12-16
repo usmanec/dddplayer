@@ -70,6 +70,7 @@ import top.rootu.dddplayer.player.TorBoxClient
 import top.rootu.dddplayer.player.TorrentEngine
 import top.rootu.dddplayer.renderer.StereoRenderer
 import top.rootu.dddplayer.utils.MediaFormatHelper
+import top.rootu.dddplayer.utils.StartFileMatcher
 import top.rootu.dddplayer.logic.DelayLogic
 import top.rootu.dddplayer.utils.StereoTypeDetector
 import top.rootu.dddplayer.utils.afr.RuntimeFpsDetector
@@ -1671,7 +1672,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
      * Загружает медиа из интента/настроек. Одна ссылка на .m3u/.m3u8 проверяется на плейлист M3U
      * (без повторного запроса для HLS), остальное загружается как раньше, сразу.
      */
-    fun loadMedia(items: List<MediaItem>, startIndex: Int, forceM3uProbe: Boolean = false, startUri: String? = null) {
+    fun loadMedia(items: List<MediaItem>, startIndex: Int, forceM3uProbe: Boolean = false, startUri: String? = null,
+        startSeason: Int? = null, startEpisode: Int? = null) {
         loadMediaJob?.cancel()
         if (playerManager.isTorrentCandidate(items)) {
             loadMediaJob = viewModelScope.launch {
@@ -1687,7 +1689,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 when (expansion) {
                     is PlayerManager.TorrentExpansion.TorBox -> {
                         historySource = HistorySource(HistoryEntry.KIND_TORBOX, expansion.torrentId.toString(), expansion.name)
-                        val start = resolveStartIndex(expansion.items, startUri)
+                        val start = resolveStartIndex(expansion.items, startUri, startSeason, startEpisode)
                         loadPlaylist(expansion.items, start)
                     }
                     is PlayerManager.TorrentExpansion.Local -> {
@@ -1696,7 +1698,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                         repository.getTorrentHistory().firstOrNull { it.hash == expansion.hash }?.let {
                             historySource = HistorySource(HistoryEntry.KIND_TORRENT, it.uri, it.name)
                         }
-                        val start = resolveStartIndex(expansion.items, startUri)
+                        val start = resolveStartIndex(expansion.items, startUri, startSeason, startEpisode)
                         loadPlaylist(expansion.items, start)
                     }
                     is PlayerManager.TorrentExpansion.Error -> {
@@ -1740,18 +1742,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    private fun resolveStartIndex(items: List<MediaItem>, startUri: String?): Int {
-        if (startUri.isNullOrBlank()) return 0
-        val exact = items.indexOfFirst { it.uri.toString() == startUri }
-        if (exact >= 0) return exact
-        // Fallback by filename when switching between local torrent:// and torbox://
-        val startName = Uri.parse(startUri).lastPathSegment
-        if (!startName.isNullOrBlank()) {
-            val byName = items.indexOfFirst { it.filename == startName }
-            if (byName >= 0) return byName
-        }
-        return 0
-    }
+    private fun resolveStartIndex(items: List<MediaItem>, startUri: String?, season: Int?, episode: Int?): Int =
+        StartFileMatcher.resolve(items.map { it.uri.toString() }, items.map { it.filename }, startUri, season, episode)
 
     fun loadPlaylist(items: List<MediaItem>, startIndex: Int, isM3u: Boolean = false) {
         val indexedItems = items.mapIndexed { index, item -> item.copy(absoluteIndex = index) }

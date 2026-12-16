@@ -39,6 +39,9 @@ object IntentUtils {
     const val EXTRA_FORCE_M3U = "top.rootu.dddplayer.force_m3u"
     // Внутренний: серия раздачи (torrent://), с которой продолжить
     const val EXTRA_START_URI = "top.rootu.dddplayer.start_uri"
+    // Сезон и серия, если файл по uri/имени не найден (int)
+    const val EXTRA_START_SEASON = "top.rootu.dddplayer.start_season"
+    const val EXTRA_START_EPISODE = "top.rootu.dddplayer.start_episode"
 
     /** Источник для истории "Продолжить просмотр" или null, если видео открыто не со стартового экрана. */
     fun parseHistorySource(intent: Intent): HistorySource? {
@@ -50,6 +53,10 @@ object IntentUtils {
     fun isForceM3u(intent: Intent): Boolean = intent.getBooleanExtra(EXTRA_FORCE_M3U, false)
 
     fun startUri(intent: Intent): String? = intent.getStringExtra(EXTRA_START_URI)
+
+    fun startSeason(intent: Intent): Int? = intent.getIntExtra(EXTRA_START_SEASON, -1).takeIf { it >= 0 }
+
+    fun startEpisode(intent: Intent): Int? = intent.getIntExtra(EXTRA_START_EPISODE, -1).takeIf { it > 0 }
 
     /**
      * Парсит Intent и возвращает список медиа-элементов и стартовую позицию.
