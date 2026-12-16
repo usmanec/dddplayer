@@ -1230,6 +1230,7 @@ class PlayerManager(
     }
 
     private fun expandTorrentLocally(item: MediaItem): TorrentExpansion? {
+        torrentOpenError = null
         return try {
             val (hash, info) = if (item.uri.scheme.equals("magnet", ignoreCase = true)) {
                 TorrentEngine.openMagnet(item.uri.toString())
@@ -1255,6 +1256,7 @@ class PlayerManager(
             if (items.isEmpty()) null else TorrentExpansion.Local(items, hash)
         } catch (e: Exception) {
             Log.w("PlayerManager", "Torrent open failed: ${e.message}")
+            torrentOpenError = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
             null
         } catch (e: LinkageError) {
             // Native libtorrent4j failed to load on older Android: report cleanly instead of crashing
@@ -1400,22 +1402,32 @@ class PlayerManager(
      * filename, then the first video). Keeps the item's own title, poster, headers and the rest; only uri and,
      * when the torrent knows them, subtitles change.
      */
-    suspend fun resolveLazyTorrentItem(item: MediaItem, onStatus: (String?) -> Unit): LazyResolution {
-        val expansion = expandTorrent(item, onStatus)
+    suspend fun resolveLazyTorrentItem(
+        item: MediaItem, isWanted: () -> Boolean, onStatus: (String?) -> Unit
+    ): LazyResolution {
+        val viaTorBox = settingsRepo.shouldUseTorBoxForTorrents()
+        // A local open is a blocking call that cannot be cancelled: let it finish, then close what it opened if nobody wants it
+        val expansion = if (viaTorBox) expandTorrent(item, onStatus)
+        else withContext(kotlinx.coroutines.NonCancellable) { expandTorrent(item, onStatus) }
+        if (expansion is TorrentExpansion.Local && !isWanted()) {
+            closeLocalTorrent(expansion.hash)
+            throw kotlinx.coroutines.CancellationException("Lazy torrent item dropped")
+        }
         val files = when (expansion) {
             is TorrentExpansion.Local -> expansion.items
             is TorrentExpansion.TorBox -> expansion.items
             is TorrentExpansion.Error -> return LazyResolution.Failed(expansion.message)
             null -> return LazyResolution.Failed(
-                if (torrentEngineFailed) appContext.getString(R.string.torrent_engine_failed) else null
+                if (torrentEngineFailed) appContext.getString(R.string.torrent_engine_failed)
+                else torrentOpenError ?: appContext.getString(R.string.torbox_no_videos)
             )
         }
         val indices = files.map { f ->
             TorrentLogic.parseUri(f.uri)?.fileIndex ?: TorBoxLogic.parseUri(f.uri)?.fileId
         }
-        val pick = TorrentLogic.pickFile(
-            indices, files.map { it.filename }, TorrentLogic.magnetFileIndex(item.uri.toString()), item.filename
-        )
+        val so = TorrentLogic.magnetFileIndex(item.uri.toString())
+        // pickFile already falls back to the filename when `so` matches no file id (TorBox ids may differ)
+        val pick = TorrentLogic.pickFile(indices, files.map { it.filename }, so, item.filename)
         val file = files.getOrNull(pick) ?: return LazyResolution.Failed(null)
         return LazyResolution.Ready(
             item.copy(uri = file.uri, subtitles = item.subtitles.ifEmpty { file.subtitles }, filename = item.filename ?: file.filename),
@@ -1423,8 +1435,15 @@ class PlayerManager(
         )
     }
 
+    fun closeLocalTorrent(hash: String) {
+        kotlin.concurrent.thread(name = "TorrentClose") { TorrentEngine.close(hash) }
+    }
+
     /** Торрент-движок не загрузился на этом устройстве. */
     @Volatile var torrentEngineFailed = false
+
+    /** The built-in engine's own message from the last failed open (null: it opened but found no video). */
+    @Volatile private var torrentOpenError: String? = null
         private set
 
     private fun readTorrentFile(item: MediaItem): ByteArray? {

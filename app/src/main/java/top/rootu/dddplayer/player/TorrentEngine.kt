@@ -93,6 +93,7 @@ object TorrentEngine {
     }
     // Открытые раздачи по хешу (hex): у каждого плеера своя, плееры друг друга не вытесняют
     private val torrents = ConcurrentHashMap<String, Torrent>()
+    private val magnets = ConcurrentHashMap<String, String>()
     @Volatile
     private var extraTrackers: List<String> = emptyList()
 
@@ -201,6 +202,7 @@ object TorrentEngine {
     fun openMagnet(magnet: String): Pair<String, TorrentInfo> {
         val params = AddTorrentParams.parseMagnetUri(magnet)
         val hash = params.infoHashes.best.toHex()
+        magnets[hash] = magnet // reopened with its own trackers when the file is read again after close()
         add(hash, params, MAX_FILES)
         return hash to awaitMetadata(awaitHandle(hash))
     }
@@ -292,8 +294,8 @@ object TorrentEngine {
      * Открывает файл раздачи для чтения. Раздачу из прошлого запуска (продолжить просмотр) ищет по хешу через DHT.
      */
     fun openFile(hash: String, fileIndex: Int): FileStream {
-        // shortcut: только DHT и общие трекеры, без трекеров исходной ссылки; приватные раздачи так не откроются
-        if (!torrents.containsKey(hash)) openMagnet(TorrentLogic.magnetForHash(hash))
+        // shortcut: без исходной ссылки (раздача из прошлого запуска) только DHT и общие трекеры
+        if (!torrents.containsKey(hash)) openMagnet(magnets[hash] ?: TorrentLogic.magnetForHash(hash))
         var handle = awaitHandle(hash)
         val info = awaitMetadata(handle)
         if (fileIndex >= info.numFiles()) throw IOException("No file $fileIndex in torrent")
