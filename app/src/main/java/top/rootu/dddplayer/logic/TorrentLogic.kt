@@ -1,6 +1,7 @@
 package top.rootu.dddplayer.logic
 
 import android.net.Uri
+import top.rootu.dddplayer.utils.StartFileMatcher
 import java.util.Locale
 
 /**
@@ -71,6 +72,49 @@ object TorrentLogic {
         val hash = uri.authority?.takeIf { it.isNotEmpty() } ?: return null
         val index = uri.pathSegments.firstOrNull()?.toIntOrNull()?.takeIf { it >= 0 } ?: return null
         return FileRef(hash.lowercase(Locale.ROOT), index)
+    }
+
+    fun isMagnet(uri: String): Boolean = uri.startsWith("magnet:", ignoreCase = true)
+
+    private fun magnetParam(magnet: String, key: String): String? =
+        magnet.substringAfter('?', "").split('&')
+            .firstOrNull { it.substringBefore('=').equals(key, ignoreCase = true) }
+            ?.substringAfter('=', "")
+
+    /** Индекс файла из `so=` магнета (одно число; список или диапазон - null). */
+    fun magnetFileIndex(magnet: String): Int? =
+        magnetParam(magnet, "so")?.toIntOrNull()?.takeIf { it >= 0 }
+
+    private fun magnetHash(magnet: String): String? =
+        magnetParam(magnet, "xt")?.substringAfter("urn:btih:", "")?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() }
+
+    /** Плейлист из нескольких магнетов: у каждой серии своя раздача, раскрывается она, когда серия становится текущей. */
+    fun isLazyPlaylist(uris: List<String>): Boolean = uris.size >= 2 && uris.all { isMagnet(it) }
+
+    /**
+     * С какой серии ленивого плейлиста начать: тот же магнет (точно или по хешу и `so`), затем start_season/start_episode
+     * по именам файлов, иначе 0.
+     */
+    fun lazyStartIndex(uris: List<String>, names: List<String?>, startUri: String?, season: Int?, episode: Int?): Int {
+        if (!startUri.isNullOrBlank() && isMagnet(startUri)) {
+            uris.indexOf(startUri).takeIf { it >= 0 }?.let { return it }
+            val key = magnetHash(startUri)?.let { it to magnetFileIndex(startUri) }
+            if (key != null) uris.indexOfFirst { magnetHash(it)?.let { h -> h to magnetFileIndex(it) } == key }
+                .takeIf { it >= 0 }?.let { return it }
+        }
+        return StartFileMatcher.resolve(uris, names, null, season, episode)
+    }
+
+    /**
+     * Какой видеофайл раскрытой раздачи играть для серии: по индексу `so` ([fileIndices] - номера файлов в раздаче),
+     * иначе по имени файла серии, иначе первый (у одиночного видео он и есть). -1 - файлов нет.
+     */
+    fun pickFile(fileIndices: List<Int?>, names: List<String?>, so: Int?, filename: String?): Int {
+        if (fileIndices.isEmpty()) return -1
+        if (so != null) fileIndices.indexOf(so).takeIf { it >= 0 }?.let { return it }
+        val want = filename?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
+        if (want != null) names.indexOfFirst { it.equals(want, ignoreCase = true) }.takeIf { it >= 0 }?.let { return it }
+        return 0
     }
 
     /** Magnet только по хешу: метаданные найдутся через DHT (раздача из прошлого запуска). */

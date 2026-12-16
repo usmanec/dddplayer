@@ -111,6 +111,17 @@ class SmbRoutingDataSource(private val upstream: DataSource) : DataSource {
 
     override fun open(dataSpec: DataSpec): Long {
         val scheme = dataSpec.uri.scheme
+        if (scheme.equals("magnet", ignoreCase = true)) {
+            // A lazy torrent playlist item that is not opened yet: wait quietly (no error, no data) until the
+            // player drops this load, the view model swaps in the real torrent:// or TorBox uri meanwhile.
+            current = null
+            try {
+                Thread.sleep(Long.MAX_VALUE)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
+            throw java.io.InterruptedIOException()
+        }
         val source = when {
             scheme.equals("smb", ignoreCase = true) -> smb
             scheme.equals(TorrentLogic.SCHEME, ignoreCase = true) -> torrent

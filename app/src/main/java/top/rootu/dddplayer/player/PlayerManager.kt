@@ -1389,6 +1389,40 @@ class PlayerManager(
         }
     }
 
+    /** A lazy playlist item's magnet, opened on its own: the item's file replaces the magnet's uri. */
+    sealed class LazyResolution {
+        data class Ready(val item: MediaItem, val torrent: TorrentExpansion) : LazyResolution()
+        data class Failed(val message: String?) : LazyResolution()
+    }
+
+    /**
+     * Opens one magnet of a lazy torrent playlist and picks its file ([TorrentLogic.pickFile]: `so`, then the item's
+     * filename, then the first video). Keeps the item's own title, poster, headers and the rest; only uri and,
+     * when the torrent knows them, subtitles change.
+     */
+    suspend fun resolveLazyTorrentItem(item: MediaItem, onStatus: (String?) -> Unit): LazyResolution {
+        val expansion = expandTorrent(item, onStatus)
+        val files = when (expansion) {
+            is TorrentExpansion.Local -> expansion.items
+            is TorrentExpansion.TorBox -> expansion.items
+            is TorrentExpansion.Error -> return LazyResolution.Failed(expansion.message)
+            null -> return LazyResolution.Failed(
+                if (torrentEngineFailed) appContext.getString(R.string.torrent_engine_failed) else null
+            )
+        }
+        val indices = files.map { f ->
+            TorrentLogic.parseUri(f.uri)?.fileIndex ?: TorBoxLogic.parseUri(f.uri)?.fileId
+        }
+        val pick = TorrentLogic.pickFile(
+            indices, files.map { it.filename }, TorrentLogic.magnetFileIndex(item.uri.toString()), item.filename
+        )
+        val file = files.getOrNull(pick) ?: return LazyResolution.Failed(null)
+        return LazyResolution.Ready(
+            item.copy(uri = file.uri, subtitles = item.subtitles.ifEmpty { file.subtitles }, filename = item.filename ?: file.filename),
+            expansion
+        )
+    }
+
     /** Торрент-движок не загрузился на этом устройстве. */
     @Volatile var torrentEngineFailed = false
         private set

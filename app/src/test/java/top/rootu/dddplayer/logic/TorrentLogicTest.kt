@@ -157,4 +157,39 @@ class TorrentLogicTest {
         assertEquals(0L, TorrentLogic.waitSeconds(1000, 0))
         assertEquals(0L, TorrentLogic.waitSeconds(0, 1000))
     }
+
+    private val m1 = "magnet:?xt=urn:btih:AAA&dn=S01E01.mkv&tr=udp%3A%2F%2Fx&so=0"
+    private val m2 = "magnet:?xt=urn:btih:BBB&dn=S01E02.mkv&so=3"
+
+    @Test
+    fun `lazy playlist needs several magnets`() {
+        assertTrue(TorrentLogic.isLazyPlaylist(listOf(m1, m2)))
+        assertFalse(TorrentLogic.isLazyPlaylist(listOf(m1)))
+        assertFalse(TorrentLogic.isLazyPlaylist(listOf(m1, "https://a/b.mkv")))
+        assertEquals(3, TorrentLogic.magnetFileIndex(m2))
+        assertNull(TorrentLogic.magnetFileIndex("magnet:?xt=urn:btih:BBB&so=1,2"))
+        assertNull(TorrentLogic.magnetFileIndex("magnet:?xt=urn:btih:BBB"))
+    }
+
+    @Test
+    fun `lazy start index`() {
+        val uris = listOf(m1, m2)
+        val names = listOf("Show.S01E01.mkv", "Show.S01E02.mkv")
+        assertEquals(1, TorrentLogic.lazyStartIndex(uris, names, m2, null, null))
+        assertEquals(1, TorrentLogic.lazyStartIndex(uris, names, "magnet:?so=3&xt=urn:btih:bbb&dn=x", null, null))
+        assertEquals(1, TorrentLogic.lazyStartIndex(uris, names, null, 1, 2))
+        assertEquals(0, TorrentLogic.lazyStartIndex(uris, names, null, null, null))
+        assertEquals(0, TorrentLogic.lazyStartIndex(uris, names, "magnet:?xt=urn:btih:zzz", null, null))
+    }
+
+    @Test
+    fun `pick file by so then name then first`() {
+        val idx = listOf<Int?>(2, 5, 7)
+        val names = listOf<String?>("a.mkv", "b.mkv", "c.mkv")
+        assertEquals(1, TorrentLogic.pickFile(idx, names, 5, "c.mkv"))
+        assertEquals(2, TorrentLogic.pickFile(idx, names, 9, "dir/C.MKV"))
+        assertEquals(2, TorrentLogic.pickFile(idx, names, null, "c.mkv"))
+        assertEquals(0, TorrentLogic.pickFile(idx, names, null, "zzz"))
+        assertEquals(-1, TorrentLogic.pickFile(emptyList(), emptyList(), 1, "a"))
+    }
 }

@@ -1135,6 +1135,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             // Новая серия сразу заменяет запись истории источника
             updateWatchHistory()
 
+            if (currentItem != null && TorrentLogic.isMagnet(currentItem.uri.toString())) resolveLazyItem(currentItem)
+            else lazyResolveJob?.cancel()
+
             // Инфопанель при смене элемента: по настройке или в эфирном режиме
             if (p.mediaItemCount > 1 && (repository.isShowInfoOnTrackChange() || isOverallLiveMode())) {
                 _showInfoPanelEvent.value = Event(Unit)
@@ -1675,6 +1678,16 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun loadMedia(items: List<MediaItem>, startIndex: Int, forceM3uProbe: Boolean = false, startUri: String? = null,
         startSeason: Int? = null, startEpisode: Int? = null) {
         loadMediaJob?.cancel()
+        lazyResolveJob?.cancel()
+        if (TorrentLogic.isLazyPlaylist(items.map { it.uri.toString() })) {
+            // Several magnets, one torrent per item: nothing is opened up front. The item that becomes current
+            // is opened by resolveLazyItem (called from handleMediaItemTransition).
+            val start = TorrentLogic.lazyStartIndex(
+                items.map { it.uri.toString() }, items.map { it.filename ?: it.title }, startUri, startSeason, startEpisode
+            )
+            loadPlaylist(items, start)
+            return
+        }
         if (playerManager.isTorrentCandidate(items)) {
             loadMediaJob = viewModelScope.launch {
                 val viaTorBox = repository.shouldUseTorBoxForTorrents()
@@ -1738,6 +1751,61 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 loadPlaylist(expanded, resumeIndex.coerceAtLeast(0), isM3u = true)
             } else {
                 loadPlaylist(items, startIndex)
+            }
+        }
+    }
+
+    private var lazyResolveJob: kotlinx.coroutines.Job? = null
+
+    /**
+     * The current item of a lazy torrent playlist is still a magnet (the player waits on it, see SmbRoutingDataSource):
+     * open its torrent, pick its file and swap the real uri in at the same index.
+     */
+    private fun resolveLazyItem(item: MediaItem) {
+        lazyResolveJob?.cancel()
+        lazyResolveJob = viewModelScope.launch {
+            _isBuffering.value = true
+            val result = try {
+                playerManager.resolveLazyTorrentItem(item) { status -> _torBoxStatus.postValue(status) }
+            } finally {
+                _torBoxStatus.postValue(null)
+            }
+            // The user moved to another item while this one was opening
+            if (getPlayingItem()?.uuid != item.uuid) return@launch
+            when (result) {
+                is PlayerManager.LazyResolution.Failed -> {
+                    _isBuffering.value = false
+                    _fatalError.postValue(
+                        PlaybackException(
+                            result.message ?: getString(R.string.torbox_no_videos), null, PlaybackException.ERROR_CODE_IO_UNSPECIFIED
+                        )
+                    )
+                }
+                is PlayerManager.LazyResolution.Ready -> {
+                    when (val t = result.torrent) {
+                        is PlayerManager.TorrentExpansion.TorBox ->
+                            historySource = HistorySource(HistoryEntry.KIND_TORBOX, t.torrentId.toString(), t.name)
+                        is PlayerManager.TorrentExpansion.Local -> {
+                            torrentHash = t.hash
+                            repository.getTorrentHistory().firstOrNull { it.hash == t.hash }?.let {
+                                historySource = HistorySource(HistoryEntry.KIND_TORRENT, it.uri, it.name)
+                            }
+                        }
+                        else -> {}
+                    }
+                    val p = player ?: return@launch
+                    val list = _currentPlaylist.value ?: return@launch
+                    val resolved = result.item
+                    val newList = list.map { if (it.uuid == item.uuid) resolved else it }
+                    _currentPlaylist.value = newList
+                    _playlistUiState.value = _playlistUiState.value?.let { st ->
+                        st.copy(items = st.items.map { if (it.uuid == item.uuid) resolved else it })
+                    }
+                    resumeCheckedItemId = null // the resume point is looked up again under the real uri
+                    val startPos = if (repository.getExternalPositionMode() == SettingsRepository.EXTERNAL_POSITION_ASK) 0L
+                    else resolved.startPositionMs
+                    playerManager.reloadPlaylistItems(newList, p.currentMediaItemIndex, startPos)
+                }
             }
         }
     }
@@ -1912,6 +1980,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         val source = historySource ?: return
         val p = player ?: return
         val item = getPlayingItem() ?: return
+        if (TorrentLogic.isMagnet(item.uri.toString())) return // a lazy item not opened yet
         val isLive = p.isCurrentMediaItemLive
         val duration = p.duration.takeIf { it > 0 && it != C.TIME_UNSET && !isLive } ?: 0L
         repository.recordWatchHistory(
@@ -1929,6 +1998,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun saveCurrentSettings() {
+        if (currentUri?.let { TorrentLogic.isMagnet(it) } == true) return // a lazy item not opened yet: nothing of its own to save
         val uri = settingsKeyFor(currentPlaylistItem(), currentUri) ?: return
         val p = player ?: return
         updateWatchHistory()

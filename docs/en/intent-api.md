@@ -39,6 +39,10 @@ and to force-check a playlist link for M3U.
 A single `magnet:` link or `.torrent` file (`http(s)`, `content`, `file`; MIME `application/x-bittorrent`) opens in the built-in
 torrent client as a playlist of the torrent's video files (see [architecture](architecture.md), "Torrents").
 
+A `video_list` of two or more `magnet:` links is a lazy playlist: one torrent per item, nothing opened up front. The item that
+becomes current is opened (built-in engine or TorBox) and its file is picked by the magnet's `so=` index, else by the item's
+`video_list.filename`, else the first video. The start item is the one matching the intent data, else `start_season`/`start_episode`, else the first.
+
 ### Playlist
 
 | Key | Type | Note |
