@@ -211,7 +211,10 @@ object TrackLogic {
         index: Int?
     ): Boolean {
         val format = option.format ?: return false
-        if (option.isOff || !sameLanguage(format.language, language) || subtitleKind(format) != kind) return false
+        // Tracks without a known language (und, ext, none) only match each other
+        val languageMatches = sameLanguage(format.language, language) ||
+            (primaryLanguage(format.language) == null && primaryLanguage(language) == null)
+        if (option.isOff || !languageMatches || subtitleKind(format) != kind) return false
         if (index != null && option.index != index) return false
         return name == null || subtitleName(option) == name
     }

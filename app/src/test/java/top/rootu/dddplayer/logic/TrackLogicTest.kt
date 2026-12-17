@@ -167,6 +167,23 @@ class TrackLogicTest {
     }
 
     @Test
+    fun `subtitles without a language are carried to the next episode`() {
+        fun at(index: Int, name: String, language: String?) =
+            TrackOption(
+                Format.Builder().setLabel(name).setLanguage(language)
+                    .setSampleMimeType(MimeTypes.APPLICATION_SUBRIP).build(),
+                null, index, null, 0
+            )
+        val chosen = TrackLogic.subtitleTrackSignature(at(2, "ep1.srt", "ext"))!!
+        val next = listOf(option(null, isOff = true), at(1, "ep2.ru.srt", "ext"), at(2, "ep2.en.srt", "ext"))
+        assertEquals(2, TrackLogic.findSubtitleIndex(next, chosen))
+        val untagged = TrackLogic.subtitleTrackSignature(at(1, "Track 1", null))!!
+        assertEquals(1, TrackLogic.findSubtitleIndex(listOf(option(null, isOff = true), at(1, "Track 1", null)), untagged))
+        // A tagged track is not taken for an untagged choice
+        assertEquals(null, TrackLogic.findSubtitleIndex(listOf(option(null, isOff = true), at(1, "Russian", "ru")), untagged))
+    }
+
+    @Test
     fun `exact subtitle match wins and off is remembered`() {
         val options = listOf(option(null, isOff = true), named("A", "en"), named("B", "en"))
         val chosen = TrackLogic.subtitleTrackSignature(options[2])!!
