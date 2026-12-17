@@ -19,6 +19,7 @@ import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.TrackGroup
 import androidx.media3.common.Player
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.ChannelMixingAudioProcessor
@@ -108,6 +109,8 @@ private const val MAX_PROBE_BYTES = 32 * 1024 * 1024 // Ограничение �
 private const val DAV1D_MAX_FRAME_DELAY = 4 // Кадров в работе у dav1d (по умолчанию 2)
 private const val DAV1D_INPUT_BUFFERS = 8
 private const val DAV1D_OUTPUT_BUFFERS = 6
+// shortcut: the number of subtitles shown at once is capped by the text renderers built with the player; raise if users need more
+private const val TEXT_RENDERER_COUNT = 16
 // Пауза между выключением и включением звука при пересоздании аудиовыхода
 private const val AUDIO_REFRESH_DELAY_MS = 300L
 
@@ -148,6 +151,11 @@ class PlayerManager(
         set(v) { field = v; audioSinks.forEach { it.delayUs = v * 1000L } }
     var subtitleDelayMs: Int = 0
         set(v) { field = v; textRenderers.forEach { it.delayUs = v * 1000L } }
+
+    // Extra subtitles shown together with the main one: (group, track index), kept across player recreation
+    private var textTrackSelector: MultiTextTrackSelector? = null
+    var extraTextTracks: List<Pair<TrackGroup, Int>> = emptyList()
+        set(v) { field = v; textTrackSelector?.invalidateExtras() }
 
     /**
      * Проброс и перекодирование выключены до конца сеанса плеера: битстрим нельзя ускорить,
@@ -601,12 +609,16 @@ class PlayerManager(
                 extensionRendererMode: Int,
                 out: ArrayList<Renderer>
             ) {
-                val start = out.size
-                super.buildTextRenderers(context, output, outputLooper, extensionRendererMode, out)
-                for (i in start until out.size) {
-                    out[i] = DelayedTextRenderer(out[i]).also {
-                        it.delayUs = subtitleDelayMs * 1000L
-                        textRenderers.add(it)
+                // Several text renderers: the first one shows the main subtitles, the rest extra ones (MultiTextTrackSelector)
+                val merger = CueMerger(output, TEXT_RENDERER_COUNT)
+                repeat(TEXT_RENDERER_COUNT) { slot ->
+                    val start = out.size
+                    super.buildTextRenderers(context, merger.slot(slot), outputLooper, extensionRendererMode, out)
+                    for (i in start until out.size) {
+                        out[i] = DelayedTextRenderer(out[i]).also {
+                            it.delayUs = subtitleDelayMs * 1000L
+                            textRenderers.add(it)
+                        }
                     }
                 }
             }
@@ -830,8 +842,10 @@ class PlayerManager(
         bufferAllocator = loadControl.bufferAllocator
 
         // Build Player
+        val multiTextSelector = MultiTextTrackSelector(trackSelector) { extraTextTracks }
+        textTrackSelector = multiTextSelector
         val player = ExoPlayer.Builder(appContext, renderersFactory)
-            .setTrackSelector(trackSelector)
+            .setTrackSelector(multiTextSelector)
             .setLoadControl(loadControl)
             .setMediaSourceFactory(
                 DefaultMediaSourceFactory(appContext, extractorsFactory)
@@ -1660,6 +1674,7 @@ class PlayerManager(
         exoPlayer = null
         audioSinks.clear()
         textRenderers.clear()
+        textTrackSelector = null
         directAudioRecoveryProviders.clear()
 
         // Зануляем коллбеки ТОЛЬКО если это полное уничтожение плеера (выход из приложения),

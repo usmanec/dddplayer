@@ -394,6 +394,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private var subtitleOptions = listOf<TrackOption>()
     private var currentAudioIndex = 0
     private var currentSubtitleIndex = 0
+    // Extra subtitles shown together with the main one (long press in the menu); "Off" resets them
+    private var extraSubtitles = listOf<TrackOption>()
     private var backupSettings: VideoSettings? = null
     private var isSettingsLoadedFromDb = false
     private var currentUri: String? = null
@@ -1070,6 +1072,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             urlQualityBeforeSwitch = null
             failedCdnHosts.clear()
             cdnFailoverCount = 0
+            applyExtraSubtitles(emptyList())
             playerManager.clearFailedVideoDecoders()
             playerManager.resetDirectAudioSeen()
         }
@@ -1482,6 +1485,19 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         // 2. Субтитры
         val (subs, subIdx) = TrackLogic.extractSubtitleTracks(tracks, metadata)
         subtitleOptions = subs
+        // Extra subtitles follow their tracks across a reload of the same video: same group, or same id, language and label
+        if (extraSubtitles.isNotEmpty() && !tracks.isEmpty) {
+            val resolved = extraSubtitles.mapNotNull { old ->
+                subs.firstOrNull {
+                    !it.isOff && (
+                        (it.group?.mediaTrackGroup == old.group?.mediaTrackGroup && it.trackIndex == old.trackIndex) ||
+                            (old.format?.id != null && it.format?.id == old.format?.id &&
+                                it.format?.language == old.format?.language && it.format?.label == old.format?.label)
+                        )
+                }
+            }
+            if (resolved != extraSubtitles) applyExtraSubtitles(resolved)
+        }
         // Пытаемся применить отложенные субтитры
         var finalSubIdx = subIdx
         pendingSubtitleLabel?.let { label ->
@@ -2555,7 +2571,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun getSubtitleMenuItems(context: Context): List<MenuItem> {
         val tracks = subtitleOptions.mapIndexed { index, option ->
             val name = TrackLogic.buildTrackLabel(option, context)
-            MenuItem(index.toString(), name, isSelected = index == currentSubtitleIndex)
+            MenuItem(index.toString(), name, isSelected = index == currentSubtitleIndex || option in extraSubtitles)
         }
         // Пункт загрузки субтитров из файла - в конце списка
         return tracks + MenuItem(SUBTITLE_MENU_LOAD_FILE, context.getString(R.string.subtitle_load_file))
@@ -2666,6 +2682,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 }
                 currentSubtitleIndex = index
                 _currentSubtitleTrack.value = option
+                if (option.isOff) applyExtraSubtitles(emptyList())
+                else if (option in extraSubtitles) applyExtraSubtitles(extraSubtitles - option)
             }
 
             // Общая логика применения
@@ -2686,6 +2704,27 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 }
                 p.trackSelectionParameters = builder.build()
             }
+        }
+    }
+
+    private fun applyExtraSubtitles(list: List<TrackOption>) {
+        extraSubtitles = list
+        playerManager.extraTextTracks = list.mapNotNull { o -> o.group?.let { it.mediaTrackGroup to o.trackIndex } }
+    }
+
+    /** Long press in the subtitle menu: shows the track together with the current ones, or hides it. */
+    fun toggleExtraSubtitle(index: Int) {
+        val option = subtitleOptions.getOrNull(index) ?: return
+        val mainShown = subtitleOptions.getOrNull(currentSubtitleIndex)?.isOff == false
+        when {
+            option.isOff || !mainShown -> selectTrackByIndex(C.TRACK_TYPE_TEXT, index, fromUser = true)
+            option in extraSubtitles -> applyExtraSubtitles(extraSubtitles - option)
+            index == currentSubtitleIndex -> {
+                // Hiding the main one: the first extra takes its place (or subtitles turn off)
+                val next = extraSubtitles.firstOrNull()?.let { subtitleOptions.indexOf(it) }?.takeIf { it >= 0 } ?: 0
+                selectTrackByIndex(C.TRACK_TYPE_TEXT, next, fromUser = true)
+            }
+            else -> applyExtraSubtitles(extraSubtitles + option)
         }
     }
 

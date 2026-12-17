@@ -967,7 +967,17 @@ class PlayerFragment : Fragment(), OnSurfaceReadyListener {
         showSideMenu(
             getString(R.string.menu_subtitle_title, trackCount),
             menuItems + delayMenuItem(R.string.setting_subtitle_delay, viewModel.subtitleDelayMs.value ?: 0),
-            initialFocusId
+            initialFocusId,
+            // Long press: show this track together with the current subtitles, or hide it
+            onItemLongClick = { item ->
+                item.id.toIntOrNull()?.let {
+                    viewModel.toggleExtraSubtitle(it)
+                    updateSideMenuItems(
+                        viewModel.getSubtitleMenuItems(requireContext()) +
+                            delayMenuItem(R.string.setting_subtitle_delay, viewModel.subtitleDelayMs.value ?: 0)
+                    )
+                }
+            }
         ) { selected ->
             if (selected == null) {
                 showMainMenu("subtitles")
