@@ -111,18 +111,16 @@ object SkipSegmentsLogic {
     }
 
     /**
-     * Результат по списку адресов: первый ответ с опенингом (дальше не запрашиваем). Если опенинга нет нигде,
-     * берется первый непустой ответ: один адрес может отдать только эндинг, а другой — полный набор.
+     * Asks the addresses in order up to the first answer with an opening. Earlier addresses win: a later answer
+     * only adds the types (op/ed/recap) that the earlier ones lack.
      */
-    fun firstNonEmpty(urls: List<String>, load: (String) -> List<SkipSegment>): List<SkipSegment> {
-        var firstNonEmpty: List<SkipSegment>? = null
+    fun fromUrls(urls: List<String>, load: (String) -> List<SkipSegment>): List<SkipSegment> {
+        var result = emptyList<SkipSegment>()
         for (url in urls) {
-            val list = load(url)
-            if (list.isEmpty()) continue
-            if (list.any { it.type == "op" }) return list
-            if (firstNonEmpty == null) firstNonEmpty = list
+            result = mergeByType(listOf(result, load(url)))
+            if (result.any { it.type == "op" }) break
         }
-        return firstNonEmpty.orEmpty()
+        return result
     }
 
     /** Сегмент, в котором сейчас позиция. В последнюю секунду кнопка уже не нужна. */

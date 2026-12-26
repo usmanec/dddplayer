@@ -7,6 +7,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import top.rootu.dddplayer.logic.SubtitleSearch.Query
+import java.util.Locale
 
 @RunWith(RobolectricTestRunner::class)
 class SubtitleSearchTest {
@@ -25,6 +26,8 @@ class SubtitleSearchTest {
     @Test
     fun episodeNameWins() {
         assertEquals(Query("Dark", null, 1, 2), SubtitleSearch.query("Secrets", "Dark.S01E02.mkv"))
+        assertEquals(Query("Dark", null, 1, 2), SubtitleSearch.query("S1 / Серия 2", "Dark.S01E02.mkv"))
+        assertNull(SubtitleSearch.query("S2 / Серия 3 - Имя", "a1b2c3d4.mp4"))
     }
 
     @Test
@@ -35,6 +38,8 @@ class SubtitleSearchTest {
         assertEquals("tt2" to "Dark", SubtitleSearch.pickTitle(json, Query("Dark", 2020, 1, 1)))
         assertEquals("tt1" to "Dark Desire", SubtitleSearch.pickTitle(json, Query("Тьма", 2020)))
         assertNull(SubtitleSearch.pickTitle(json, Query("Волк", 2017)))
+        assertNull(SubtitleSearch.pickTitle(json, Query("Тьма")))
+        assertEquals("tt1" to "Dark Desire", SubtitleSearch.pickTitle(json, Query("Тьма", typed = true)))
         assertNull(SubtitleSearch.parseName("720.mp4"))
     }
 
@@ -61,7 +66,47 @@ class SubtitleSearchTest {
             {"attributes":{"language":"zh-CN","release":null,"files":[{"file_id":8}]}},
             {"attributes":{"language":"ru","files":[]}}]}"""
         )
-        assertEquals(listOf(8L, 7L), SubtitleSearch.parseOpenSubtitles(json, listOf("zh", "en")).map { it.id })
+        assertEquals(listOf(8L, 7L), SubtitleSearch.parseOpenSubtitles(json, listOf("zh-cn", "en")).map { it.id })
+    }
+
+    @Test
+    fun typedTitleKeepsTheEpisode() {
+        val playing = Query("x", season = 2, episode = 3, tmdb = 1396)
+        assertEquals(Query("Dark", null, 2, 3, typed = true), SubtitleSearch.typedQuery("Dark", playing, null))
+        assertEquals(Query("Dark", null, 1, 5, typed = true), SubtitleSearch.typedQuery("Dark S1E5", playing, null))
+        assertEquals(Query("Dark", null, 2, 3, typed = true), SubtitleSearch.typedQuery("Dark", null, "S2 / Серия 3 - Имя"))
+        assertEquals(Query("Dune", 2021, typed = true), SubtitleSearch.typedQuery("Dune (2021)", null, "Дюна"))
+        assertEquals(Query("Blade Runner 2049", typed = true), SubtitleSearch.typedQuery("Blade Runner 2049", null, null))
+        assertEquals(Query("OVA", typed = true), SubtitleSearch.typedQuery("OVA", Query("x", season = 0, episode = 1), null))
+        assertNull(SubtitleSearch.typedQuery("Dark", null, "3 серия"))
+        assertNull(SubtitleSearch.typedQuery("S01E05", null, null))
+    }
+
+    @Test
+    fun fallsBackToTheNameOfTheSameKind() {
+        val show = Query("x", season = 2, episode = 3, tmdb = 1396)
+        assertEquals(Query("Dark", null, 2, 3), SubtitleSearch.byName(show, Query("Dark", null, 1, 1)))
+        assertNull(SubtitleSearch.byName(show, Query("Secrets")))
+        assertNull(SubtitleSearch.byName(show, null))
+    }
+
+    @Test
+    fun dropsRowsThatDoNotNameTheTitle() {
+        fun row(id: Int, name: String) = """{"attributes":{"language":"en","release":"$name","files":[{"file_id":$id}]}}"""
+        val json = JSONObject("""{"data":[${row(3, "This Is Spinal Tap")},${row(5, "Toy Story 1995")},${row(6, "Toy.Story.3")},${row(7, "Ocean's Eleven")}]}""")
+        fun find(title: String) = SubtitleSearch.parseOpenSubtitles(json, listOf("en"), title).map { it.id }
+        assertEquals(listOf(6L), find("Toy Story 3"))
+        assertEquals(listOf(7L), find("Oceans Eleven"))
+        assertEquals(emptyList<Long>(), find("Volk"))
+    }
+
+    @Test
+    fun knowsLanguages() {
+        assertEquals(listOf("uk", "ru", "en"), SubtitleLanguages.sorted(listOf("uk"), Locale.ENGLISH).take(3).map { it.code })
+        assertEquals(listOf("zh-cn", "zh-tw"), SubtitleLanguages.fromDevice("zh"))
+        assertEquals("pt-br", SubtitleLanguages.fromSubtitleDb("pb"))
+        assertEquals("Spanish Latin American", SubtitleLanguages.find("ea")?.displayName(Locale.ENGLISH))
+        assertEquals("Русский", SubtitleLanguages.find("ru")?.displayName(Locale.forLanguageTag("ru")))
     }
 
     @Test

@@ -31,6 +31,7 @@ class SideMenuAdapter(
 
     inner class ViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
         private val icon: ImageView = itemView.findViewById(R.id.item_icon)
+        private val iconTint = icon.imageTintList
         private val title: TextView = itemView.findViewById(R.id.item_title)
         private val description: TextView = itemView.findViewById(R.id.item_description)
 
@@ -61,6 +62,7 @@ class SideMenuAdapter(
 
             if (item.iconRes != null) {
                 icon.setImageResource(item.iconRes)
+                icon.imageTintList = if (item.tintIcon) iconTint else null
                 icon.isVisible = true
             } else {
                 icon.isVisible = false

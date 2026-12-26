@@ -151,7 +151,7 @@ Both headers are removed from headers.
   "index of the item in `video_list`" → ready segments (seconds) or an address (`MediaItem.skipSegments` / `skipSegmentsUrls`).
   Both can be passed as an object `{"segments":[...],"url":"https://..."}` (both keys are optional).
   `url` can also be an array of addresses (http/https only): the player tries them in order and stops
-  at the first response with an opening (`op`); if there is no opening anywhere, the first non-empty response is taken (for example, TheIntroDB,
+  at the first response with an opening (`op`); earlier addresses win, a later response only adds the types they lack (for example, TheIntroDB,
   then IntroDB); a string still works.
   Then the ready ones (for example, YummyAnime) are shown immediately, and the ones downloaded from the address (AniSkip/kopenkin) are added
   to them (`SkipSegmentsLogic.combine`): all ready ones stay, a downloaded segment is discarded only if it

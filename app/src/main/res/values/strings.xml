@@ -349,6 +349,15 @@
     <string name="subtitle_search_empty">No subtitles found</string>
     <string name="subtitle_search_failed">Subtitle search failed</string>
     <string name="subtitle_search_no_title">Could not tell the title from the video name</string>
+    <string name="subtitle_search_start">Search</string>
+    <string name="subtitle_search_title">Title: %1$s</string>
+    <string name="subtitle_search_edit_title">Search title</string>
+    <string name="subtitle_search_title_hint">Title, Title (1999) or Title S01E05</string>
+    <string name="subtitle_search_languages">Subtitle languages</string>
+    <string name="subtitle_search_no_language">Pick at least one language</string>
+    <string name="subtitle_search_no_episode">Which episode is it? Add it to the title: Title S01E05</string>
+    <string name="subtitle_mark_forced">Forced</string>
+    <string name="subtitle_mark_sdh">SDH</string>
     <string name="pref_opensubtitles_key">OpenSubtitles API key</string>
     <string name="pref_opensubtitles_key_desc">Your key from opensubtitles.com (API consumers, with anonymous downloads allowed). Without it subtitles are searched in SubtitleDB only</string>
     <string name="opensubtitles_rejected">OpenSubtitles refused: check the key and the daily limit</string>

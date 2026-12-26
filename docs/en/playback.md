@@ -148,7 +148,7 @@ A subclass of `DefaultLoadControl` that calls its protected constructor.
 
 ## Updates
 
-`UpdateManager` reads `https://api.github.com/repos/usmanec/dddplayer/releases`, compares versions,
+`UpdateManager` reads `https://api.github.com/repos/EdemBey/dddplayer/releases`, compares versions,
 downloads the APK and starts the installation (`REQUEST_INSTALL_PACKAGES`, `FileProvider`).
 
 
@@ -212,4 +212,4 @@ for the session only (`OrientationLogic`, covered by `OrientationLogicTest`).
 
 **Portrait panel buttons** (Settings, phones only; `portrait_control_buttons`, default `rotate`): which of speed, zoom, PiP, quality, audio, subtitles and rotate sit in the transport row. `PortraitLayout` puts the first half (rounded up) before the transport buttons and the rest after them, settings always last; the other buttons stay in the ⚙ menu. A button hidden in "Control panel buttons" or not applicable (quality with one track) stays gone. "Rotate screen" can now be hidden there too.
 
-**Find subtitles** (subtitle menu): `logic/SubtitleSearch` reads the title, year and season/episode from the file name or title, looks up the IMDb id in Cinemeta and asks SubtitleDB (no keys). With the user's OpenSubtitles.com API key (Settings → Subtitles; `SettingsRepository.getOpenSubtitlesApiKey`, kept out of backups) it asks there too; each download from it counts against the daily limit. The picked file is downloaded to the cache and added like "Load from file". A name without the show's title (Lampa's "S2 / Серия 3") cannot be searched.
+**Find subtitles** (subtitle menu) first shows "Search", the title (OK edits it: "Title", "Title (1999)" or "Title S01E05") and the languages with flags (`logic/SubtitleLanguages`; the ticked ones are remembered in `subtitle_search_languages`). An untouched title is searched by the TMDB number from `X-DDD-Ids` if there is one, then by name if that finds nothing; a typed one by itself only. By name `logic/SubtitleSearch` reads the title, year and season/episode from the file name or title, looks up the IMDb id in Cinemeta and asks SubtitleDB (no keys). With the user's OpenSubtitles.com API key (Settings → Subtitles; `SettingsRepository.getOpenSubtitlesApiKey`, kept out of backups) it asks there too; each download from it counts against the daily limit. The picked file is downloaded to the cache and added like "Load from file". A name without the show's title (Lampa's "S2 / Серия 3") cannot be searched until the title is typed.

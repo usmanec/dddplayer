@@ -69,6 +69,7 @@ Room records older than 30 days are deleted when a playlist is loaded (`cleanupO
 | `pref_audio_lang`, `pref_sub_lang` | `""` | `""` — as in the file, `device` — the system language, otherwise a language code |
 | `subtitle_auto_mode` | `SUB_AUTO_DEFAULT` (0) | Auto-enabling subtitles when a video loads: 0 as the player decides, 1 off, 2 forced only (first in the audio language), 3 full (in `pref_sub_lang`, otherwise with the default flag, otherwise the first ones). Subtitles saved for the video and a manual choice take priority (`TrackLogic.autoSubtitleIndex`) |
 | `opensubtitles_api_key` | `""` | The user's OpenSubtitles.com key for "Find subtitles"; stored in `torbox_prefs`, which is kept out of backups |
+| `subtitle_search_languages` | not set | Languages ticked in "Find subtitles", comma-separated; not set: the preferred subtitle languages (or the system one) and English |
 | `frame_rate_matching`, `afr_*` | false, ... | AFR |
 | `app_language` | `system` | Interface language |
 | `def_output_mode`, `def_anaglyph_type` | ANAGLYPH, RC_DUBOIS | Default output for a new stereo video (the "Default 3D mode" setting; also updated when video settings are saved in the OSD) |

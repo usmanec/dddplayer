@@ -807,6 +807,12 @@ class SettingsRepository private constructor(context: Context) {
     fun getPreferredSubLang(): String = prefs.getString("pref_sub_lang", TRACK_DEFAULT) ?: TRACK_DEFAULT
     fun setPreferredSubLang(lang: String) = prefs.edit { putString("pref_sub_lang", lang) }
 
+    /** The languages last ticked in "Find subtitles", null if never touched. */
+    fun getSubtitleSearchLanguages(): List<String>? =
+        prefs.getString("subtitle_search_languages", null)?.split(',')?.filter { it.isNotEmpty() }
+    fun setSubtitleSearchLanguages(codes: List<String>) =
+        prefs.edit { putString("subtitle_search_languages", codes.joinToString(",")) }
+
     fun getSubtitleAutoMode(): Int = prefs.getInt("subtitle_auto_mode", SUB_AUTO_DEFAULT)
     fun setSubtitleAutoMode(mode: Int) = prefs.edit { putInt("subtitle_auto_mode", mode) }
 

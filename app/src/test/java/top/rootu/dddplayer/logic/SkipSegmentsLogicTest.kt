@@ -82,7 +82,7 @@ class SkipSegmentsLogicTest {
     @Test
     fun `first address with an opening wins and the rest are not requested`() {
         val asked = mutableListOf<String>()
-        val result = SkipSegmentsLogic.firstNonEmpty(listOf("a", "b", "c")) { url ->
+        val result = SkipSegmentsLogic.fromUrls(listOf("a", "b", "c")) { url ->
             asked.add(url)
             if (url == "b") listOf(opening) else emptyList()
         }
@@ -91,7 +91,7 @@ class SkipSegmentsLogicTest {
 
         // Первый адрес дал опенинг — второй не запрашивается
         asked.clear()
-        assertEquals(listOf(opening), SkipSegmentsLogic.firstNonEmpty(listOf("a", "b")) { asked.add(it); listOf(opening) })
+        assertEquals(listOf(opening), SkipSegmentsLogic.fromUrls(listOf("a", "b")) { asked.add(it); listOf(opening) })
         assertEquals(listOf("a"), asked)
 
         // Первый дал только эндинг — пробуем дальше, побеждает ответ с опенингом
@@ -99,18 +99,24 @@ class SkipSegmentsLogicTest {
         val full = listOf(opening, ending)
         assertEquals(
             full,
-            SkipSegmentsLogic.firstNonEmpty(listOf("a", "b")) { asked.add(it); if (it == "a") listOf(ending) else full }
+            SkipSegmentsLogic.fromUrls(listOf("a", "b")) { asked.add(it); if (it == "a") listOf(ending) else full }
         )
         assertEquals(listOf("a", "b"), asked)
 
-        // Опенинга нет нигде — первый непустой ответ
+        // The first address keeps its own ending, the second only adds the opening
         val edOnly = listOf(SkipSegment("ed", 900_000, 960_000))
         assertEquals(
-            edOnly,
-            SkipSegmentsLogic.firstNonEmpty(listOf("a", "b", "c")) { if (it == "c") listOf(ending) else if (it == "b") edOnly else emptyList() }
+            listOf(opening) + edOnly,
+            SkipSegmentsLogic.fromUrls(listOf("a", "b")) { if (it == "a") edOnly else full }
         )
-        assertEquals(emptyList<SkipSegment>(), SkipSegmentsLogic.firstNonEmpty(listOf("a")) { emptyList() })
-        assertEquals(emptyList<SkipSegment>(), SkipSegmentsLogic.firstNonEmpty(emptyList()) { listOf(opening) })
+
+        // No opening anywhere: the first ending stays
+        assertEquals(
+            edOnly,
+            SkipSegmentsLogic.fromUrls(listOf("a", "b", "c")) { if (it == "c") listOf(ending) else if (it == "b") edOnly else emptyList() }
+        )
+        assertEquals(emptyList<SkipSegment>(), SkipSegmentsLogic.fromUrls(listOf("a")) { emptyList() })
+        assertEquals(emptyList<SkipSegment>(), SkipSegmentsLogic.fromUrls(emptyList()) { listOf(opening) })
     }
 
     @Test

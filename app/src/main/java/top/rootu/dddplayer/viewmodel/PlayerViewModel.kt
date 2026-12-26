@@ -62,6 +62,7 @@ import top.rootu.dddplayer.model.StereoInputType
 import top.rootu.dddplayer.model.StereoOutputMode
 import top.rootu.dddplayer.model.SubtitleItem
 import java.io.File
+import top.rootu.dddplayer.logic.SubtitleLanguages
 import top.rootu.dddplayer.logic.SubtitleSearch
 import top.rootu.dddplayer.logic.Chapter
 import top.rootu.dddplayer.logic.ChapterLogic
@@ -2327,8 +2328,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 val matched = if (durationMs <= 0) emptyList() else SkipSegmentsLogic.mergeByType(aniskip.map { url ->
                     urlQualityLoader.fetch(url)?.let { SkipSegmentsLogic.parseAniSkipMatching(it, durationMs) }.orEmpty()
                 })
-                // Адреса по порядку, до первого ответа с опенингом, иначе первый непустой (например, TheIntroDB, затем IntroDB)
-                val list = SkipSegmentsLogic.firstNonEmpty(urls) { url ->
+                // Addresses in order up to the first with an opening; a later one only adds missing types
+                val list = SkipSegmentsLogic.fromUrls(urls) { url ->
                     urlQualityLoader.fetch(SkipSegmentsLogic.urlWithDuration(url, durationMs))
                         ?.let { SkipSegmentsLogic.parse(it, durationMs) }.orEmpty()
                 }
@@ -2673,26 +2674,47 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     val playingMediaId: String? get() = player?.currentMediaItem?.mediaId
 
-    /** What to search for, null if the video's names say nothing. */
-    fun subtitleQuery(): SubtitleSearch.Query? {
-        val item = _currentPlaylist.value?.firstOrNull { it.uuid == playingMediaId } ?: return null
-        item.tmdb?.let {
-            return SubtitleSearch.Query(item.title.orEmpty(), season = it.season, episode = it.episode, tmdb = it.id)
-        }
-        // A link's last segment is rarely the name ("720.mp4"), a local file's usually is
-        return if (item.uri.scheme?.startsWith("http") == true) SubtitleSearch.query(item.title, item.filename)
-        else SubtitleSearch.query(item.filename, item.title)
+    private fun playingItem(): MediaItem? = _currentPlaylist.value?.firstOrNull { it.uuid == playingMediaId }
+
+    /** What to search for, null if the video's names say nothing. [typed]: the user's own title instead of them. */
+    fun subtitleQuery(typed: String? = null): SubtitleSearch.Query? {
+        val item = playingItem() ?: return null
+        val playing = item.tmdb?.let {
+            SubtitleSearch.Query(item.title.orEmpty(), season = it.season, episode = it.episode, tmdb = it.id)
+        } ?: queryByName(item)
+        return if (typed == null) playing else SubtitleSearch.typedQuery(typed, playing, item.title)
     }
 
+    private fun queryByName(item: MediaItem): SubtitleSearch.Query? =
+        // A link's last segment is rarely the name ("720.mp4"), a local file's usually is
+        if (item.uri.scheme?.startsWith("http") == true) SubtitleSearch.query(item.title, item.filename)
+        else SubtitleSearch.query(item.filename, item.title)
+
+    /** The title shown before the search, for the user to correct. */
+    fun subtitleSearchTitle(): String {
+        val item = playingItem() ?: return ""
+        val named = queryByName(item) ?: return item.title.orEmpty().trim()
+        return if (named.episode == null && named.year != null) "${named.title} (${named.year})" else named.title
+    }
+
+    var subtitleSearchLanguages: List<String>
+        get() = repository.getSubtitleSearchLanguages()
+            ?: preferredSubtitleLanguages().ifEmpty { listOf(Locale.getDefault().language) }
+                .plus("en")
+                .flatMap(SubtitleLanguages::fromDevice)
+                .distinct()
+        set(value) = repository.setSubtitleSearchLanguages(value)
+
+    /** By TMDB's number if the app gave it; by the name if there is none or nothing was found for it. */
     suspend fun searchSubtitles(query: SubtitleSearch.Query): SubtitleSearch.Result? {
-        val languages = preferredSubtitleLanguages()
-            .ifEmpty { listOf(Locale.getDefault().language) }
-            // Older Android answers with the obsolete codes
-            .map { Locale(it).language.let { code -> mapOf("iw" to "he", "in" to "id")[code] ?: code } }
-            .plus("en")
-            .distinct()
+        val languages = subtitleSearchLanguages
         val key = repository.getOpenSubtitlesApiKey()
-        return withContext(Dispatchers.IO) { SubtitleSearch.search(query, languages, key) }
+        val byName = if (query.tmdb == null) null else SubtitleSearch.byName(query, playingItem()?.let(::queryByName))
+        return withContext(Dispatchers.IO) {
+            val found = SubtitleSearch.search(query, languages, key)
+            if (byName == null || !found?.hits.isNullOrEmpty()) found
+            else SubtitleSearch.search(byName, languages, key)?.takeIf { it.hits.isNotEmpty() } ?: found
+        }
     }
 
     suspend fun downloadSubtitle(hit: SubtitleSearch.Hit): File? = withContext(Dispatchers.IO) {

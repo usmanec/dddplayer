@@ -34,6 +34,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.os.ConfigurationCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
@@ -86,7 +87,9 @@ import top.rootu.dddplayer.viewmodel.SPEED_MENU_CUSTOM
 import top.rootu.dddplayer.viewmodel.DELAY_MENU_ITEM
 import top.rootu.dddplayer.viewmodel.SessionPrompt
 import top.rootu.dddplayer.viewmodel.SUBTITLE_MENU_FIND
+import top.rootu.dddplayer.logic.SubtitleLanguages
 import top.rootu.dddplayer.logic.SubtitleSearch
+import java.util.Locale
 import android.net.Uri
 import top.rootu.dddplayer.viewmodel.SUBTITLE_MENU_LOAD_FILE
 import top.rootu.dddplayer.viewmodel.PlaylistUiState
@@ -1003,8 +1006,7 @@ class PlayerFragment : Fragment(), OnSurfaceReadyListener {
                     showSubtitlesMenu(DELAY_MENU_ITEM)
                 }
             } else if (selected.id == SUBTITLE_MENU_FIND) {
-                sideMenuDialog?.dismiss()
-                findSubtitles()
+                showSubtitleSearchMenu()
             } else if (selected.id == SUBTITLE_MENU_LOAD_FILE) {
                 sideMenuDialog?.dismiss()
                 openSubtitleFile()
@@ -1017,11 +1019,95 @@ class PlayerFragment : Fragment(), OnSurfaceReadyListener {
 
     private var subtitleSearchJob: Job? = null
 
+    // Typed instead of the video's name: the video it was typed for and the text
+    private var typedSubtitleTitle: Pair<String?, String>? = null
+
+    private fun typedSubtitleTitle(): String? =
+        typedSubtitleTitle?.takeIf { it.first == viewModel.playingMediaId }?.second
+
+    /** Before the search: "Search", the title (OK edits it) and the languages (OK ticks them). */
+    private fun showSubtitleSearchMenu(initialFocusId: String? = null) {
+        // Not Locale.getDefault(): the app may have its own language
+        val ui = ConfigurationCompat.getLocales(resources.configuration)[0] ?: Locale.getDefault()
+        val languages = SubtitleLanguages.sorted(viewModel.subtitleSearchLanguages, ui)
+        fun items(): List<MenuItem> {
+            val typed = typedSubtitleTitle()
+            val query = viewModel.subtitleQuery(typed)
+            val details = listOfNotNull(
+                query?.let { SubtitleSearch.label("", it) }?.takeIf { query.episode != null },
+                query?.tmdb?.let { "TMDB $it" }
+            ).joinToString(" · ")
+            val title = (typed ?: viewModel.subtitleSearchTitle()).ifEmpty { "—" }
+            val chosen = viewModel.subtitleSearchLanguages
+            return listOf(
+                MenuItem("search", getString(R.string.subtitle_search_start), iconRes = R.drawable.ic_subtitles),
+                MenuItem("title", getString(R.string.subtitle_search_title, title), details.ifEmpty { null })
+            ) + languages.map {
+                val name = it.displayName(ui)
+                MenuItem("lang:${it.code}", if (it.code in chosen) "✓ $name" else name, iconRes = it.flag, tintIcon = false)
+            }
+        }
+        showSideMenu(getString(R.string.subtitle_search_languages), items(), initialFocusId) { selected ->
+            when (selected?.id) {
+                null -> showSubtitlesMenu(SUBTITLE_MENU_FIND)
+                "search" ->
+                    if (viewModel.subtitleSearchLanguages.isEmpty()) {
+                        toast(R.string.subtitle_search_no_language)
+                    } else {
+                        sideMenuDialog?.dismiss()
+                        findSubtitles()
+                    }
+                "title" -> editSubtitleTitle()
+                else -> {
+                    val code = selected.id.removePrefix("lang:")
+                    val chosen = viewModel.subtitleSearchLanguages
+                    viewModel.subtitleSearchLanguages = if (code in chosen) chosen - code else chosen + code
+                    updateSideMenuItems(items())
+                }
+            }
+        }
+    }
+
+    private fun editSubtitleTitle() {
+        val videoId = viewModel.playingMediaId
+        val shown = typedSubtitleTitle() ?: viewModel.subtitleSearchTitle()
+        val input = android.widget.EditText(requireContext()).apply {
+            inputType = android.text.InputType.TYPE_CLASS_TEXT
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+            hint = getString(R.string.subtitle_search_title_hint)
+            setText(shown)
+            setSelectAllOnFocus(true) // typing replaces the old title at once
+        }
+        val pad = (24 * resources.displayMetrics.density).toInt()
+        val box = android.widget.FrameLayout(requireContext()).apply { setPadding(pad, 0, pad, 0); addView(input) }
+        fun save() {
+            val text = input.text.toString().trim()
+            // The episode changed while typing, or the text was left as it was
+            if (viewModel.playingMediaId != videoId || text == shown) return
+            // Empty: the video's own name again
+            typedSubtitleTitle = if (text.isEmpty()) null else videoId to text
+            if (sideMenuDialog?.isShowing == true) showSubtitleSearchMenu("search")
+        }
+        val dialog = android.app.AlertDialog.Builder(requireContext())
+            .setTitle(R.string.subtitle_search_edit_title)
+            .setView(box)
+            .setPositiveButton(android.R.string.ok) { _, _ -> save() }
+            .setNegativeButton(android.R.string.cancel, null)
+            .create()
+        input.setOnEditorActionListener { _, _, _ ->
+            save()
+            dialog.dismiss()
+            true
+        }
+        dialog.show()
+    }
+
     private fun findSubtitles() {
-        val query = viewModel.subtitleQuery()
+        val typed = typedSubtitleTitle()
+        val query = viewModel.subtitleQuery(typed)
         val videoId = viewModel.playingMediaId
         if (query == null) {
-            toast(R.string.subtitle_search_no_title)
+            toast(if (typed == null) R.string.subtitle_search_no_title else R.string.subtitle_search_no_episode)
             return
         }
         toast(R.string.subtitle_searching)
@@ -1046,7 +1132,15 @@ class PlayerFragment : Fragment(), OnSurfaceReadyListener {
         fun menuId(hit: SubtitleSearch.Hit) = "${hit.openSubtitles}:${hit.id}"
         val items = result.hits.map {
             val release = if (it.openSubtitles) "OpenSubtitles · ${it.release}" else it.release
-            MenuItem(menuId(it), it.language.uppercase(), description = release)
+            val label = listOfNotNull(
+                it.language.uppercase(),
+                getString(R.string.subtitle_mark_forced).takeIf { _ -> it.forced },
+                getString(R.string.subtitle_mark_sdh).takeIf { _ -> it.hearingImpaired }
+            ).joinToString(" · ")
+            MenuItem(
+                menuId(it), label, description = release,
+                iconRes = SubtitleLanguages.find(it.language)?.flag, tintIcon = false
+            )
         }
         showSideMenu(result.title, items) { selected ->
             if (selected == null) return@showSideMenu

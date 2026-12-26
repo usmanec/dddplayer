@@ -332,6 +332,15 @@
     <string name="subtitle_search_empty">未找到字幕</string>
     <string name="subtitle_search_failed">字幕搜索失败</string>
     <string name="subtitle_search_no_title">无法从视频名称识别片名</string>
+    <string name="subtitle_search_start">搜索</string>
+    <string name="subtitle_search_title">片名：%1$s</string>
+    <string name="subtitle_search_edit_title">搜索片名</string>
+    <string name="subtitle_search_title_hint">片名、片名 (1999) 或 片名 S01E05</string>
+    <string name="subtitle_search_languages">字幕语言</string>
+    <string name="subtitle_search_no_language">请至少选择一种语言</string>
+    <string name="subtitle_search_no_episode">无法确定是哪一集，请在片名后注明：片名 S01E05</string>
+    <string name="subtitle_mark_forced">强制</string>
+    <string name="subtitle_mark_sdh">听障</string>
     <string name="pref_opensubtitles_key">OpenSubtitles API 密钥</string>
     <string name="pref_opensubtitles_key_desc">opensubtitles.com 上您自己的密钥（API consumers，需允许匿名下载）。未填写时仅在 SubtitleDB 中搜索字幕</string>
     <string name="opensubtitles_rejected">OpenSubtitles 拒绝请求：请检查密钥和每日限额</string>

@@ -349,6 +349,15 @@
     <string name="subtitle_search_empty">Субтитры не найдены</string>
     <string name="subtitle_search_failed">Не удалось найти субтитры: ошибка сети</string>
     <string name="subtitle_search_no_title">Не удалось понять название по имени видео</string>
+    <string name="subtitle_search_start">Искать</string>
+    <string name="subtitle_search_title">Название: %1$s</string>
+    <string name="subtitle_search_edit_title">Название для поиска</string>
+    <string name="subtitle_search_title_hint">Название, Название (1999) или Название S01E05</string>
+    <string name="subtitle_search_languages">Языки субтитров</string>
+    <string name="subtitle_search_no_language">Выберите хотя бы один язык</string>
+    <string name="subtitle_search_no_episode">Какая это серия? Допишите к названию: Название S01E05</string>
+    <string name="subtitle_mark_forced">Форсированные</string>
+    <string name="subtitle_mark_sdh">Для глухих</string>
     <string name="pref_opensubtitles_key">Ключ API OpenSubtitles</string>
     <string name="pref_opensubtitles_key_desc">Свой ключ с opensubtitles.com (API consumers, с разрешенными анонимными загрузками). Без него субтитры ищутся только в SubtitleDB</string>
     <string name="opensubtitles_rejected">OpenSubtitles отказал: проверьте ключ и дневной лимит</string>

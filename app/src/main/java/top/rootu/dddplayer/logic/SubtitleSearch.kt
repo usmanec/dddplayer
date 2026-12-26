@@ -12,6 +12,7 @@ import top.rootu.dddplayer.BuildConfig
 import top.rootu.dddplayer.utils.LegacyTls.withLegacyTrust
 import java.io.File
 import java.net.URLEncoder
+import java.text.Normalizer
 import java.util.concurrent.TimeUnit
 
 /**
@@ -27,7 +28,9 @@ object SubtitleSearch {
         val season: Int? = null,
         val episode: Int? = null,
         /** Known from the app that started the player: no search by name then. */
-        val tmdb: Int? = null
+        val tmdb: Int? = null,
+        /** Typed by the user: with no year the first match is trusted. */
+        val typed: Boolean = false
     )
     data class Hit(
         val id: Long,
@@ -35,7 +38,9 @@ object SubtitleSearch {
         val release: String,
         val format: String,
         /** [id] is then an OpenSubtitles file_id. */
-        val openSubtitles: Boolean = false
+        val openSubtitles: Boolean = false,
+        val forced: Boolean = false,
+        val hearingImpaired: Boolean = false
     )
 
     /** [title] is what was matched, so the user sees if it is the wrong film. */
@@ -54,6 +59,12 @@ object SubtitleSearch {
     private val TAGS = Regex("(?i)\\b(2160p|1080[pi]|720p|480p|4K|UHD|HDR|BDRip|BDRemux|BluRay|WEB[- ]?DL|WEBRip|HDRip|HDTV|DVDRip)\\b")
     // Lampa's online episodes carry no show name: "S2 / Серия 3 - Name"
     private val NAMELESS = Regex("(?i)^\\s*((S|Сезон|Season) ?\\d+ ?/|(\\d+ )?(серия|серія|серыя|эпизод|епізод|episode)\\b)")
+    // Its season and episode: "S2 / Серия 3", "Сезон 2 / 5 серия"
+    private val NAMELESS_EPISODE = Regex("(?:^|[^a-zA-Zа-яА-Я0-9])(?:[Ss]|[Сс]езон|[Ss]eason) ?(\\d{1,3}) ?/ ?\\D*(\\d{1,4})")
+    private val TYPED_EPISODE = Regex("(?i)[ ._-]*\\bS(\\d{1,2})[ ._-]*E(\\d{1,3})\\s*$")
+    // In parentheses only: "Blade Runner 2049" is a name
+    private val TYPED_YEAR = Regex("\\s*\\(((?:19|20)\\d{2})\\)\\s*$")
+    private val FILLER = setOf("the", "and", "part", "season", "episode", "movie", "film", "ova", "special")
     private val QUALITIES = setOf("144", "240", "360", "480", "720", "1080", "1440", "2160")
     private val JUNK = setOf("index", "master", "video", "playlist", "manifest", "stream", "movie", "play")
 
@@ -72,7 +83,9 @@ object SubtitleSearch {
     /** The first name that tells an episode wins, otherwise the first one with a usable title. */
     fun query(vararg names: String?): Query? {
         val parsed = names.mapNotNull { it?.let(::parseName) }
-        return parsed.firstOrNull { it.episode != null } ?: parsed.firstOrNull()
+        // Beside "S2 / Серия 3" a link's "a1b2c3d4.mp4" is no film's name
+        val nameless = names.any { it != null && NAMELESS.containsMatchIn(it) }
+        return parsed.firstOrNull { it.episode != null } ?: parsed.firstOrNull().takeIf { !nameless }
     }
 
     fun parseName(name: String): Query? {
@@ -97,6 +110,36 @@ object SubtitleSearch {
         return Query(title, year?.value?.toInt(), season, number)
     }
 
+    /**
+     * What the user typed instead of the video's name: "Title", "Title (1999)" or "Title S02E03".
+     * The episode being played stays, a special (season 0) is looked for as a film of its own.
+     * null: no title, or an episode with an unknown number (a film's subtitles must not be loaded for it).
+     */
+    fun typedQuery(typed: String, playing: Query?, videoTitle: String?): Query? {
+        val marker = TYPED_EPISODE.find(typed)
+        val named = if (marker != null) typed.substring(0, marker.range.first) else typed
+        val year = TYPED_YEAR.find(named)
+        val title = (if (year != null) named.substring(0, year.range.first) else named).trim()
+        if (title.isEmpty()) return null
+        val nameless = videoTitle?.takeIf { playing == null && NAMELESS.containsMatchIn(it) }
+        val numbers = marker ?: nameless?.let { NAMELESS_EPISODE.find(it) ?: return null }
+        val season = if (numbers != null) numbers.groupValues[1].toInt() else playing?.season
+        val episode = if (numbers != null) numbers.groupValues[2].toInt() else playing?.episode
+        val special = marker == null && season == 0
+        return Query(
+            title, year?.groupValues?.get(1)?.toInt(),
+            season.takeIf { !special }, episode.takeIf { !special }, typed = true
+        )
+    }
+
+    /**
+     * The same video by its [named] query, for when TMDB's number finds nothing.
+     * A show's item named with no episode carries the episode's own title, not the show's: null then.
+     */
+    fun byName(query: Query, named: Query?): Query? = named
+        ?.takeIf { (it.episode != null) == (query.episode != null) }
+        ?.copy(season = query.season, episode = query.episode)
+
     /** null: the request failed. An empty list: nothing was found. */
     fun search(query: Query, languages: List<String>, key: String = ""): Result? {
         var imdb: String? = null
@@ -115,7 +158,8 @@ object SubtitleSearch {
         val title = matched ?: free?.title ?: label(query.title, query)
         val own = try {
             val request = openSubtitles(openSubtitlesUrl(query, imdb, languages), key)
-            parseOpenSubtitles(JSONObject(execute(request)), languages)
+            val byTitleOnly = query.tmdb == null && imdb == null && query.episode == null
+            parseOpenSubtitles(JSONObject(execute(request)), languages, query.title.takeIf { byTitleOnly })
         } catch (e: KeyRejected) {
             return Result(title, free?.hits.orEmpty(), keyRejected = true)
         } catch (e: Exception) {
@@ -144,29 +188,52 @@ object SubtitleSearch {
             params["season_number"] = "${query.season}"
             params["episode_number"] = "${query.episode}"
         }
-        params["languages"] = languages.flatMap {
-            when (it) {
-                "zh" -> listOf("zh-cn", "zh-tw")
-                "pt" -> listOf("pt-br", "pt-pt")
-                else -> listOf(it)
-            }
-        }.sorted().joinToString(",")
+        params["languages"] = languages.sorted().joinToString(",")
         val url = "$OPEN_SUBTITLES/subtitles".toHttpUrl().newBuilder()
         // A space as «+»: «%20» is redirected too, and redirects are not followed with the key
         params.toSortedMap().forEach { (name, value) -> url.addEncodedQueryParameter(name, URLEncoder.encode(value, "UTF-8")) }
         return url.build()
     }
 
-    fun parseOpenSubtitles(json: JSONObject, languages: List<String>): List<Hit> {
+    /** [title]: searched by it alone, OpenSubtitles answers with anything then: only the rows that name it are kept. */
+    fun parseOpenSubtitles(json: JSONObject, languages: List<String>, title: String? = null): List<Hit> {
         val data = json.optJSONArray("data") ?: return emptyList()
-        val hits = (0 until data.length()).mapNotNull { index ->
-            val attributes = data.getJSONObject(index).optJSONObject("attributes") ?: return@mapNotNull null
+        val all = (0 until data.length()).mapNotNull { data.getJSONObject(it).optJSONObject("attributes") }
+        val rows = if (title == null) all else naming(all, title)
+        val hits = rows.mapNotNull { attributes ->
             val file = attributes.optJSONArray("files")?.optJSONObject(0) ?: return@mapNotNull null
             val id = file.optLong("file_id").takeIf { it > 0 } ?: return@mapNotNull null
             val release = if (attributes.isNull("release")) "" else attributes.optString("release")
-            Hit(id, attributes.optString("language").substringBefore('-').lowercase(), release, "srt", openSubtitles = true)
+            Hit(
+                id, attributes.optString("language").lowercase(), release, "srt", openSubtitles = true,
+                forced = attributes.optBoolean("foreign_parts_only"),
+                hearingImpaired = attributes.optBoolean("hearing_impaired")
+            )
         }
         return ordered(hits, languages)
+    }
+
+    // Accents and apostrophes are spelled both ways in release names: "Pokémon", "Ocean's"
+    private fun words(text: String): List<String> = Normalizer.normalize(text, Normalizer.Form.NFKD)
+        .replace(Regex("[\\p{M}'’]"), "").lowercase()
+        .split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }
+
+    private fun naming(rows: List<JSONObject>, title: String): List<JSONObject> {
+        val named = rows.map { row ->
+            val feature = row.optJSONObject("feature_details")
+            val file = row.optJSONArray("files")?.optJSONObject(0)
+            row to words(
+                listOf(
+                    row.optString("release"), file?.optString("file_name"), feature?.optString("title"),
+                    feature?.optString("movie_name"), feature?.optString("parent_title")
+                ).joinToString(" ")
+            ).toSet()
+        }
+        fun with(wanted: List<String>) = named.filter { it.second.containsAll(wanted) }.map { it.first }
+        val all = words(title)
+        // Short words and numbers tell a sequel apart ("Toy Story 3"), but not every release has them
+        val telling = all.filter { it.length > 2 && it !in FILLER }
+        return with(all).ifEmpty { if (telling.isEmpty()) emptyList() else with(telling) }
     }
 
     private fun ordered(hits: List<Hit>, languages: List<String>) = hits
@@ -196,7 +263,7 @@ object SubtitleSearch {
         return Result(header, hits(path, languages))
     }
 
-    private fun label(title: String, query: Query) =
+    fun label(title: String, query: Query) =
         if (query.episode == null) title else "%s S%02dE%02d".format(title, query.season, query.episode).trim()
 
     private fun searchByName(query: Query, languages: List<String>, onMatch: (String, String) -> Unit): Result {
@@ -275,7 +342,7 @@ object SubtitleSearch {
         val named = list.filter { bare(it.optString("name")) == bare(query.title) }
         val best = named.firstOrNull(::sameYear)
             ?: named.firstOrNull()?.takeIf { series || query.year == null }
-            ?: list.firstOrNull()?.takeIf { series || sameYear(it) }
+            ?: list.firstOrNull()?.takeIf { series || sameYear(it) || query.typed && query.year == null }
             ?: return null
         return best.getString("imdb_id") to best.optString("name")
     }
@@ -286,9 +353,11 @@ object SubtitleSearch {
         return (0 until items.length()).map { items.getJSONObject(it) }
             .map {
                 Hit(
-                    it.getLong("id"), it.optString("language"),
+                    it.getLong("id"), SubtitleLanguages.fromSubtitleDb(it.optString("language")),
                     if (it.isNull("release_name")) "" else it.optString("release_name"),
-                    it.optString("format").lowercase()
+                    it.optString("format").lowercase(),
+                    forced = it.optBoolean("forced"),
+                    hearingImpaired = it.optBoolean("hearing_impaired")
                 )
             }
             .filter { it.format in FORMATS }
