@@ -741,6 +741,14 @@ class SettingsRepository private constructor(context: Context) {
         .takeIf { it in 500..60000 } ?: SeekStepLogic.DEFAULT_STEP_MS
     fun setSeekStepMs(ms: Int) = prefs.edit { putInt("seek_step_ms", ms) }
 
+    // Film strip of frames around the seek target. Off by default: opens a second connection and decodes next to the playing video
+    fun isSeekPreviewEnabled(): Boolean = prefs.getBoolean("seek_preview", false)
+    fun setSeekPreviewEnabled(enabled: Boolean) = prefs.edit { putBoolean("seek_preview", enabled) }
+
+    // Remote: arrows only choose the moment, OK goes there, Back cancels
+    fun isSeekConfirmEnabled(): Boolean = prefs.getBoolean("seek_confirm", false)
+    fun setSeekConfirmEnabled(enabled: Boolean) = prefs.edit { putBoolean("seek_confirm", enabled) }
+
     fun isAfrSkipShortsEnabled(): Boolean = prefs.getBoolean("afr_skip_shorts", true)
     fun setAfrSkipShortsEnabled(enabled: Boolean) = prefs.edit { putBoolean("afr_skip_shorts", enabled) }
 

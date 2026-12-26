@@ -232,6 +232,11 @@
     <string name="pref_pause_dim">暂停时调暗屏幕</string>
     <string name="pref_seek_step">快进步长</string>
     <string name="pref_seek_step_desc">一次 ←/→ 按键移动的距离；按住时步长增加</string>
+    <string name="pref_seek_preview">快进时显示预览</string>
+    <string name="pref_seek_preview_desc">以胶片条形式显示快进目标位置前后的画面：支持 MP4、MKV/WebM、HLS、DASH 和种子。会消耗额外流量，性能较弱的设备可能变卡。直播和受保护的视频没有预览。没有画面的位置显示时间</string>
+    <string name="pref_seek_confirm">确认后再跳转</string>
+    <string name="pref_seek_confirm_desc">遥控器的 ←/→ 只选择位置：按 OK 跳转，按返回取消。适合与预览一起使用</string>
+    <string name="seek_confirm_hint">OK — 跳转，返回 — 取消</string>
     <string name="seek_step_seconds_format">%1$d 秒</string>
     <string name="seek_step_half_second">0.5 秒</string>
     <string name="pref_pause_dim_desc">保护 OLED 屏幕免受烧屏影响</string>

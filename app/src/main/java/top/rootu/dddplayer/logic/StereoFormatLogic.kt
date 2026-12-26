@@ -24,6 +24,25 @@ object StereoFormatLogic {
         }
     }
 
+    /** Part of the frame with one eye (from the top left corner) and the size it is shown at. */
+    data class EyeFrame(val cropWidth: Int, val cropHeight: Int, val width: Int, val height: Int)
+
+    /** One eye of a stereo frame, for a still picture. Interlaced and 2D frames are used whole. */
+    fun singleEye(type: StereoInputType, width: Int, height: Int): EyeFrame {
+        val half = isHalfFrame(type, width.toFloat(), height.toFloat())
+        return when (type) {
+            StereoInputType.SIDE_BY_SIDE -> (width / 2).coerceAtLeast(1).let { EyeFrame(it, height, if (half) width else it, height) }
+            StereoInputType.TOP_BOTTOM -> (height / 2).coerceAtLeast(1).let { EyeFrame(width, it, width, if (half) height else it) }
+            // 1280x720 in the corner of 1920x1080
+            StereoInputType.TILED_1080P -> {
+                val w = (width * 2 / 3).coerceAtLeast(1)
+                val h = (height * 2 / 3).coerceAtLeast(1)
+                EyeFrame(w, h, w, h)
+            }
+            else -> EyeFrame(width, height, width, height)
+        }
+    }
+
     /** Сокращение формата; null для 2D */
     fun formatCode(type: StereoInputType, width: Float, height: Float): String? = when (type) {
         StereoInputType.NONE -> null

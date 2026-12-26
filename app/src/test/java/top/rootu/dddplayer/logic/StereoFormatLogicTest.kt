@@ -21,6 +21,17 @@ class StereoFormatLogicTest {
     }
 
     @Test
+    fun `preview shows one eye in its real proportions`() {
+        fun eye(type: StereoInputType, w: Int, h: Int) = StereoFormatLogic.singleEye(type, w, h)
+        assertEquals(StereoFormatLogic.EyeFrame(640, 360, 640, 360), eye(StereoInputType.NONE, 640, 360))
+        assertEquals(StereoFormatLogic.EyeFrame(320, 360, 640, 360), eye(StereoInputType.SIDE_BY_SIDE, 640, 360))
+        assertEquals(StereoFormatLogic.EyeFrame(320, 180, 320, 180), eye(StereoInputType.SIDE_BY_SIDE, 640, 180))
+        assertEquals(StereoFormatLogic.EyeFrame(640, 180, 640, 360), eye(StereoInputType.TOP_BOTTOM, 640, 360))
+        assertEquals(StereoFormatLogic.EyeFrame(320, 180, 320, 180), eye(StereoInputType.TOP_BOTTOM, 320, 360))
+        assertEquals(StereoFormatLogic.EyeFrame(400, 240, 400, 240), eye(StereoInputType.TILED_1080P, 600, 360))
+    }
+
+    @Test
     fun `format codes`() {
         assertNull(StereoFormatLogic.formatCode(StereoInputType.NONE, 1920f, 1080f))
         assertEquals("HSBS", StereoFormatLogic.formatCode(StereoInputType.SIDE_BY_SIDE, 1920f, 1080f))

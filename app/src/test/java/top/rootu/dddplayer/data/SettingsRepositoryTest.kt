@@ -274,6 +274,17 @@ class SettingsRepositoryTest {
     }
 
     @Test
+    fun `seek preview and confirmation are off by default`() {
+        val repo = repo()
+        assertFalse(repo.isSeekConfirmEnabled())
+        repo.setSeekConfirmEnabled(true)
+        assertTrue(repo.isSeekConfirmEnabled())
+        assertFalse(repo.isSeekPreviewEnabled())
+        repo.setSeekPreviewEnabled(true)
+        assertTrue(repo.isSeekPreviewEnabled())
+    }
+
+    @Test
     fun `skip segments settings default to marks on and no auto skip`() {
         val repo = repo()
         SkipSegmentsLogic.TYPES.forEach { assertFalse(repo.isAutoSkipEnabled(it)) }
