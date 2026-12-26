@@ -208,7 +208,7 @@ ParsingDataSource → PrefetchingDataSource → DefaultDataSource (file/content/
 
 ## Обновления
 
-`UpdateManager` читает `https://api.github.com/repos/usmanec/dddplayer/releases`, сравнивает версии,
+`UpdateManager` читает `https://api.github.com/repos/EdemBey/dddplayer/releases`, сравнивает версии,
 скачивает APK и запускает установку (`REQUEST_INSTALL_PACKAGES`, `FileProvider`).
 
 

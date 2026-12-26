@@ -148,7 +148,7 @@ A subclass of `DefaultLoadControl` that calls its protected constructor.
 
 ## Updates
 
-`UpdateManager` reads `https://api.github.com/repos/usmanec/dddplayer/releases`, compares versions,
+`UpdateManager` reads `https://api.github.com/repos/EdemBey/dddplayer/releases`, compares versions,
 downloads the APK and starts the installation (`REQUEST_INSTALL_PACKAGES`, `FileProvider`).
 
 
