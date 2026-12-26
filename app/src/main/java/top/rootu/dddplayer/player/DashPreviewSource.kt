@@ -37,7 +37,7 @@ class DashPreviewSource(private val createSource: () -> DataSource, private val 
         val containing = if (count == DashSegmentIndex.INDEX_UNBOUNDED.toLong()) number else number.coerceIn(first, first + count - 1)
         val segment = index.getSegmentUrl(containing)
         fragments.read("$period/$containing", track.init, positionMs * 1000,
-            manifest.getPeriod(period).startMs * 1000 + index.getTimeUs(containing)) { position, length ->
+            manifest.getPeriod(period).startMs * 1000 + index.getTimeUs(containing), segment.length) { position, length ->
             open(track.representation, segment, ByteArray(0), isNeeded, position, length)
         }?.let { return it }
 

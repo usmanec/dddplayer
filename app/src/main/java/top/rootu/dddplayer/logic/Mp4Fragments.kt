@@ -5,6 +5,8 @@ import java.io.ByteArrayOutputStream
 /** The tables of fragmented MP4 (HLS and DASH segments): where the keyframes are, without reading the frames themselves. */
 object Mp4Fragments {
     private const val NON_SYNC = 0x10000
+    // Hours of video: more is a broken table
+    private const val MAX_SAMPLES = 1_000_000
 
     /** The video track of an init segment. [flags], [size] and [duration] are for samples that do not state their own. */
     class Track(val id: Int, val timescale: Long, val flags: Int, val size: Int, val duration: Int)
@@ -89,7 +91,7 @@ object Mp4Fragments {
             if (offset < 0) return null
             val firstFlags = if (flags and 0x4 != 0) int(data, at).also { at += 4 } else null
             val entry = Integer.bitCount(flags and 0xF00) * 4
-            if (count < 0 || at + count.toLong() * entry > trun.end) return null
+            if (count !in 0..MAX_SAMPLES || at + count.toLong() * entry > trun.end) return null
             for (i in 0 until count) {
                 val duration = if (flags and 0x100 != 0) int(data, at).also { at += 4 } else defaultDuration
                 val size = if (flags and 0x200 != 0) int(data, at).also { at += 4 } else defaultSize

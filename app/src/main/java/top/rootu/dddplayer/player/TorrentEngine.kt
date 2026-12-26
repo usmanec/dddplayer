@@ -91,8 +91,11 @@ object TorrentEngine {
         // всего куска и проверки хеша - как responsive-чтение TorrServer. Кусок 16 МБ иначе ждать десятки секунд
         val blocks = ConcurrentHashMap<Int, BitSet>()
         // Pieces with the frames of seek previews; guarded by wanted
-        val previewPieces = HashMap<Int, Priority>()
+        val previewPieces = HashMap<Int, PreviewWant>()
     }
+    /** A piece asked for by [count] frames of seek previews. */
+    internal class PreviewWant(var priority: Priority = Priority.LOW, var count: Int = 0)
+
     // Открытые раздачи по хешу (hex): у каждого плеера своя, плееры друг друга не вытесняют
     private val torrents = ConcurrentHashMap<String, Torrent>()
     private val magnets = ConcurrentHashMap<String, String>()
@@ -436,14 +439,21 @@ object TorrentEngine {
         fun want(position: Long, isUrgent: Boolean): Boolean {
             synchronized(wanted) {
                 if (!isUrgent && !hasSpareTime()) return false
-                torrent.previewPieces[pieceAt(position)] = if (isUrgent) Priority.DEFAULT else Priority.LOW
+                // Neighbouring frames are often in the same piece
+                val want = torrent.previewPieces.getOrPut(pieceAt(position)) { PreviewWant() }
+                want.count++
+                if (isUrgent) want.priority = Priority.DEFAULT
             }
             applyPriorities(torrent, handle, numPieces)
             return true
         }
 
         fun forget(position: Long) {
-            synchronized(wanted) { torrent.previewPieces.remove(pieceAt(position)) ?: return }
+            synchronized(wanted) {
+                val want = torrent.previewPieces[pieceAt(position)] ?: return
+                if (--want.count > 0) return
+                torrent.previewPieces.remove(pieceAt(position))
+            }
             applyPriorities(torrent, handle, numPieces)
         }
 
@@ -491,7 +501,8 @@ object TorrentEngine {
             wanted.filterKeys { it.torrent === torrent }.values.forEach { list ->
                 list.forEach { (r, prio) -> for (p in r) if (prio.swig() > priorities[p].swig()) priorities[p] = prio }
             }
-            torrent.previewPieces.forEach { (p, prio) ->
+            torrent.previewPieces.forEach { (p, want) ->
+                val prio = want.priority
                 if (p < numPieces && prio.swig() > priorities[p].swig()) priorities[p] = prio
             }
         }

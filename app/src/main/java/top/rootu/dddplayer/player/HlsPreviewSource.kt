@@ -56,7 +56,7 @@ class HlsPreviewSource(
         val segment = playlist.segments.getOrNull(number) ?: return null
         val initSegment = segment.initializationSegment ?: return null
         if (playlist.protectionSchemes != null || segment.fullSegmentEncryptionKeyUri != null) return null
-        return fragments.read("$number", initBytes(initSegment), positionMs * 1000, segment.relativeStartTimeUs) { position, length ->
+        return fragments.read("$number", initBytes(initSegment), positionMs * 1000, segment.relativeStartTimeUs, segment.byteRangeLength) { position, length ->
             openSegment(segment, ByteArray(0), isNeeded, position, length)
         }
     }

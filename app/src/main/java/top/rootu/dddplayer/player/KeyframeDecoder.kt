@@ -29,13 +29,16 @@ class KeyframeDecoder {
     // Decoders of the current type that have not failed yet, software ones first
     private var candidates: List<MediaCodecInfo> = emptyList()
 
-    /** Set after the first frame of a video that only a hardware decoder can handle. */
+    /** Set at the first frame of a video that only a hardware decoder can handle. */
     @Volatile
     var isHardware = false
         private set
 
-    /** The frame scaled down to fit [maxWidth] x [maxHeight]. Throws if no decoder can do it. */
-    fun decode(keyframe: Keyframe, maxWidth: Int, maxHeight: Int): Bitmap {
+    /**
+     * The frame scaled down to fit [maxWidth] x [maxHeight]. Throws if no decoder can do it.
+     * Null if only a hardware decoder is left and it is not allowed now.
+     */
+    fun decode(keyframe: Keyframe, maxWidth: Int, maxHeight: Int, allowHardware: Boolean): Bitmap? {
         val mime = decoderType(keyframe.format)
         if (mime != type) {
             release()
@@ -48,14 +51,18 @@ class KeyframeDecoder {
         }
         while (true) {
             val info = candidates.firstOrNull() ?: throw IllegalStateException("No decoder for $mime")
+            isHardware = info.hardwareAccelerated
+            if (isHardware && !allowHardware) return null
             // The system may have taken the decoder away for the player: a new one is worth a try
             repeat(2) {
                 try {
-                    isHardware = info.hardwareAccelerated
                     return decodeWith(info.name, keyframe, maxWidth, maxHeight) ?: throw IllegalStateException("No picture")
                 } catch (e: Exception) {
                     Log.w(TAG, "${info.name} failed: $e")
                     releaseCodec()
+                } catch (e: OutOfMemoryError) {
+                    releaseCodec()
+                    throw e
                 }
             }
             candidates = candidates.drop(1)

@@ -21,10 +21,11 @@ class FragmentKeyframes {
      * @param name of the segment, for the cache of tables
      * @param timeUs the needed moment of the video
      * @param segmentUs where the segment begins
+     * @param length of the segment, [C.LENGTH_UNSET] if it is not known
      * @param openAt opens the segment at a position with a limit of length, without the init segment
      * @return null if the segment is of another kind: then its first keyframe has to do
      */
-    fun read(name: String, init: ByteArray, timeUs: Long, segmentUs: Long, openAt: (Long, Long) -> VideoPiece): Keyframe? {
+    fun read(name: String, init: ByteArray, timeUs: Long, segmentUs: Long, length: Long, openAt: (Long, Long) -> VideoPiece): Keyframe? {
         val offsetUs = timeUs - segmentUs
         val track = (parsed?.takeIf { it.first === init } ?: (init to runCatching { Mp4Fragments.parseInit(init) }.getOrNull()).also { parsed = it })
             .second ?: return null
@@ -33,7 +34,7 @@ class FragmentKeyframes {
             val list = ArrayList<Pair<Long, Mp4Fragments.Fragment>>()
             var position = 0L
             // A segment may consist of several fragments: each has its own table
-            while (list.size < MAX_FRAGMENTS) {
+            while (list.size < MAX_FRAGMENTS && (length == C.LENGTH_UNSET.toLong() || position < length)) {
                 val (bytes, moofAt) = openAt(position, MAX_TABLE_BYTES).use { readTable(it) } ?: break
                 cost += bytes.size
                 val fragment = runCatching { Mp4Fragments.parseMoof(bytes, moofAt, track) }.getOrNull() ?: break

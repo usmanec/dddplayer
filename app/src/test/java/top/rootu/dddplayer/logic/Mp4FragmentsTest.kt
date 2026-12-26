@@ -60,5 +60,8 @@ class Mp4FragmentsTest {
         assertNull(Mp4Fragments.parseMoof(ByteArray(20), 0, track))
         val huge = box("moof", box("traf", box("tfhd", ints(0x020000, 2)), box("tfdt", ints(0, 0)), box("trun", ints(0x201, Int.MAX_VALUE, 0))))
         assertNull(Mp4Fragments.parseMoof(huge, 0, track))
+        // Nothing is stated for each sample, so the table itself is short
+        val endless = box("moof", box("traf", box("tfhd", ints(0x020000, 2)), box("tfdt", ints(0, 0)), box("trun", ints(0x1, Int.MAX_VALUE, 0))))
+        assertNull(Mp4Fragments.parseMoof(endless, 0, track))
     }
 }
