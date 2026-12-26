@@ -10,6 +10,7 @@ import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.ProgressBar
@@ -37,6 +38,8 @@ import top.rootu.dddplayer.ui.SubtitleStyleOptions
 import top.rootu.dddplayer.ui.adapter.OptionsAdapter
 import top.rootu.dddplayer.ui.adapter.PlaylistAdapter
 import top.rootu.dddplayer.ui.view.ChapterSeekBar
+import top.rootu.dddplayer.ui.view.SeekPreviewStrip
+import top.rootu.dddplayer.player.SeekPreview
 import top.rootu.dddplayer.ui.view.ChapterProgressBar
 import top.rootu.dddplayer.ui.widget.CenterLayoutManager
 import top.rootu.dddplayer.ui.widget.OutlineTextView
@@ -135,8 +138,12 @@ class PlayerUiController(private val rootView: View) {
     val skipSegmentButton: TextView = rootView.findViewById(R.id.skip_segment_button)
 
     val seekOverlay: View = rootView.findViewById(R.id.seek_overlay)
+    private val seekPreview: SeekPreviewStrip = rootView.findViewById(R.id.seek_preview)
+    /** Seek target while the overlay is shown, null when it hides. */
+    var onSeekTarget: ((Long?) -> Unit)? = null
     val seekDeltaText: TextView = rootView.findViewById(R.id.seek_delta)
     val seekTargetText: TextView = rootView.findViewById(R.id.seek_target_time)
+    private val seekHintText: TextView = rootView.findViewById(R.id.seek_confirm_hint)
     private val seekProgressPanel: View = rootView.findViewById(R.id.seek_progress_panel)
     val seekProgress: ChapterProgressBar = rootView.findViewById(R.id.seek_progress)
     private val seekTimeCurrent: TextView = rootView.findViewById(R.id.seek_time_current)
@@ -192,7 +199,8 @@ class PlayerUiController(private val rootView: View) {
             hideHandler.removeCallbacks(hideGestureRunnable)
             hideHandler.removeCallbacks(hideInfoPanelRunnable)
             topInfoPanel.isVisible = false
-            listOf(seekOverlay, seekProgressPanel, gestureContainer, rewindOverlay, ffwdOverlay,
+            hideSeekOverlay()
+            listOf(gestureContainer, rewindOverlay, ffwdOverlay,
                 overlayPrev, overlayNext, dimOverlay).forEach {
                 it.animate().cancel()
                 it.isVisible = false
@@ -424,8 +432,9 @@ class PlayerUiController(private val rootView: View) {
         }
     }
 
-    fun showSeekOverlay(deltaMs: Long, targetTimeMs: Long, durationMs: Long, isLive: Boolean = false, liveOffsetMs: Long = 0L) {
-        seekOverlay.isVisible = true
+    fun showSeekOverlay(deltaMs: Long, targetTimeMs: Long, durationMs: Long, isLive: Boolean = false, liveOffsetMs: Long = 0L, needsConfirm: Boolean = false) {
+        // The film strip has its own label instead of the box in the middle
+        seekOverlay.isVisible = !seekPreview.isVisible
         val sign = if (deltaMs > 0) "+" else "-"
         val absDelta = abs(deltaMs)
         val deltaStr = when {
@@ -451,11 +460,26 @@ class PlayerUiController(private val rootView: View) {
         } else {
             seekProgressPanel.isVisible = false
         }
+        seekHintText.isVisible = needsConfirm
+        seekPreview.label = "${seekTargetText.text}  (${seekDeltaText.text})" +
+            if (needsConfirm) "   ${seekHintText.text}" else ""
+        // The strip stands right above the progress bar, whichever of the two is on the screen
+        val barHeight = if (controlsView.isVisible) (controlsView.parent as View).height - controlsView.top
+        else (SEEK_PROGRESS_HEIGHT_DP * rootView.resources.displayMetrics.density).toInt()
+        seekPreview.translationY = -barHeight.toFloat()
+        onSeekTarget?.invoke(targetTimeMs)
+    }
+
+    fun setSeekPreview(preview: SeekPreview?) {
+        seekPreview.setPreview(preview)
+        seekPreview.isVisible = preview != null
+        if (preview != null) seekOverlay.isVisible = false
     }
 
     fun hideSeekOverlay() {
         seekOverlay.isVisible = false
         seekProgressPanel.isVisible = false
+        onSeekTarget?.invoke(null)
     }
 
     fun showFatalError(error: PlaybackException) {
@@ -997,5 +1021,7 @@ class PlayerUiController(private val rootView: View) {
 
     private companion object {
         val DIGIT_REGEX = Regex("\\d")
+        // seek_progress_panel: a line of time, the bar and the padding
+        const val SEEK_PROGRESS_HEIGHT_DP = 36
     }
 }

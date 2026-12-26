@@ -90,6 +90,8 @@ object TorrentEngine {
         // Блоки (16 КБ) недокачанных кусков, уже записанные на диск: плеер читает их сразу, не дожидаясь
         // всего куска и проверки хеша - как responsive-чтение TorrServer. Кусок 16 МБ иначе ждать десятки секунд
         val blocks = ConcurrentHashMap<Int, BitSet>()
+        // Pieces with the frames of seek previews; guarded by wanted
+        val previewPieces = HashMap<Int, Priority>()
     }
     // Открытые раздачи по хешу (hex): у каждого плеера своя, плееры друг друга не вытесняют
     private val torrents = ConcurrentHashMap<String, Torrent>()
@@ -408,6 +410,61 @@ object TorrentEngine {
         return Stats(status.downloadPayloadRate().toLong(), status.numPeers(), done, size, ready)
     }
 
+    /** A file of an open torrent for seek previews: read without a [FileStream], which would move the download window. */
+    class PeekFile internal constructor(
+        private val torrent: Torrent, private val handle: TorrentHandle, val path: File, val size: Long,
+        private val fileOffset: Long, private val pieceLength: Int, private val numPieces: Int
+    ) {
+        fun pieceAt(position: Long): Int = TorrentLogic.pieceAt(fileOffset, position, pieceLength)
+
+        /** How many bytes can be read at [position], 0 if it is not downloaded. */
+        fun readyBytes(position: Long): Long {
+            if (!handle.isValid) return 0L
+            val piece = pieceAt(position)
+            if (handle.havePiece(piece)) return TorrentLogic.bytesLeftInPiece(fileOffset, position, pieceLength)
+            // As for the player: the blocks of an unfinished piece are on the disk already
+            val inPiece = ((fileOffset + position) % pieceLength).toInt()
+            val hasBlock = torrent.blocks[piece]?.let { synchronized(it) { it.get(inPiece / BLOCK_SIZE) } } == true
+            return if (hasBlock) (BLOCK_SIZE - inPiece % BLOCK_SIZE).toLong() else 0L
+        }
+
+        /**
+         * Asks for the piece at [position]. [isUrgent]: the user is looking at this place; it still goes after the pieces
+         * the player reads now, those have deadlines. Otherwise only if everything the player wants is downloaded.
+         * False if the piece was not asked for.
+         */
+        fun want(position: Long, isUrgent: Boolean): Boolean {
+            synchronized(wanted) {
+                if (!isUrgent && !hasSpareTime()) return false
+                torrent.previewPieces[pieceAt(position)] = if (isUrgent) Priority.DEFAULT else Priority.LOW
+            }
+            applyPriorities(torrent, handle, numPieces)
+            return true
+        }
+
+        fun forget(position: Long) {
+            synchronized(wanted) { torrent.previewPieces.remove(pieceAt(position)) ?: return }
+            applyPriorities(torrent, handle, numPieces)
+        }
+
+        private fun hasSpareTime(): Boolean = handle.isValid && wanted.filterKeys { it.torrent === torrent }.values
+            .all { ranges -> ranges.all { (range, _) -> range.all { it >= numPieces || handle.havePiece(it) } } }
+    }
+
+    /** Null if the torrent is not open. */
+    @Synchronized
+    fun peek(hash: String, fileIndex: Int): PeekFile? {
+        val torrent = torrents[hash] ?: return null
+        val handle = session?.find(Sha1Hash.parseHex(hash))?.takeIf { it.isValid } ?: return null
+        val info = handle.torrentFile() ?: return null
+        if (fileIndex >= info.numFiles()) return null
+        val storage = info.files()
+        return PeekFile(
+            torrent, handle, File(handle.savePath(), storage.filePath(fileIndex)), storage.fileSize(fileIndex),
+            storage.fileOffset(fileIndex), info.pieceLength(), info.numPieces()
+        )
+    }
+
     /** Предзагрузка перед стартом: окно чтения растягивается до [bytes] (0 - обычное окно). */
     fun setPreload(bytes: Long) {
         if (preloadBytes == bytes) return
@@ -418,21 +475,29 @@ object TorrentEngine {
 
     /** Нужные куски открытых файлов - на загрузку, остальные - не качать (как clearPriority в TorrServer). */
     private fun setWanted(stream: FileStream, ranges: List<Pair<IntRange, Priority>>?, handle: TorrentHandle, numPieces: Int) {
-        val priorities = Array(numPieces) { Priority.IGNORE }
-        synchronized(wanted) {
-            if (ranges == null) wanted.remove(stream) else wanted[stream] = ranges
-            // Только потоки этой раздачи: у других плееров свои раздачи со своими кусками
-            wanted.filterKeys { it.torrent === stream.torrent }.values.forEach { list ->
-                list.forEach { (r, prio) -> for (p in r) if (prio.swig() > priorities[p].swig()) priorities[p] = prio }
-            }
-        }
-        if (!handle.isValid) return
-        handle.prioritizePieces(priorities)
+        synchronized(wanted) { if (ranges == null) wanted.remove(stream) else wanted[stream] = ranges }
+        if (!applyPriorities(stream.torrent, handle, numPieces)) return
         // Пиры успели отключиться - сразу спрашиваем трекеры и DHT, а не ждем следующего анонса
         if (ranges != null && handle.status().numPeers() == 0) {
             handle.forceReannounce()
             handle.forceDHTAnnounce()
         }
+    }
+
+    private fun applyPriorities(torrent: Torrent, handle: TorrentHandle, numPieces: Int): Boolean {
+        val priorities = Array(numPieces) { Priority.IGNORE }
+        synchronized(wanted) {
+            // Только потоки этой раздачи: у других плееров свои раздачи со своими кусками
+            wanted.filterKeys { it.torrent === torrent }.values.forEach { list ->
+                list.forEach { (r, prio) -> for (p in r) if (prio.swig() > priorities[p].swig()) priorities[p] = prio }
+            }
+            torrent.previewPieces.forEach { (p, prio) ->
+                if (p < numPieces && prio.swig() > priorities[p].swig()) priorities[p] = prio
+            }
+        }
+        if (!handle.isValid) return false
+        handle.prioritizePieces(priorities)
+        return true
     }
 
     // Раздача появляется в сессии асинхронно, после ADD_TORRENT

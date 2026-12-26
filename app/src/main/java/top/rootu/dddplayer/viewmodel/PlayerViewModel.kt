@@ -46,6 +46,7 @@ import top.rootu.dddplayer.logic.SkipSegmentsLogic
 import top.rootu.dddplayer.logic.StereoFormatLogic
 import top.rootu.dddplayer.logic.StreamTypeLogic
 import top.rootu.dddplayer.logic.TorBoxLogic
+import top.rootu.dddplayer.logic.SeekPreviewLogic
 import top.rootu.dddplayer.logic.TorrentLogic
 import top.rootu.dddplayer.logic.TrackLogic
 import top.rootu.dddplayer.logic.UrlQualityLoader
@@ -66,6 +67,12 @@ import top.rootu.dddplayer.logic.Chapter
 import top.rootu.dddplayer.logic.ChapterLogic
 import top.rootu.dddplayer.logic.HomeLogic
 import top.rootu.dddplayer.player.ChapterLoader
+import top.rootu.dddplayer.player.SeekPreview
+import top.rootu.dddplayer.player.SeekPreviewLoader
+import top.rootu.dddplayer.player.DashPreviewSource
+import top.rootu.dddplayer.player.FilePreviewSource
+import top.rootu.dddplayer.player.TorrentPreviewSource
+import top.rootu.dddplayer.player.HlsPreviewSource
 import top.rootu.dddplayer.model.UrlQuality
 import top.rootu.dddplayer.model.Voiceover
 import top.rootu.dddplayer.player.PlayerManager
@@ -168,6 +175,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private val failedCdnHosts get() = TorBoxClient.failedCdnHosts
     private var cdnFailoverCount = 0
     private val MAX_CDN_FAILOVERS = 6
+    private val PREVIEW_PREFETCH_BUFFER_MS = 6_000L
 
     // true, пока плейлист перезагружается для восстановления после ошибки.
     // В этот момент onMediaItemTransition приходит с тем же видео, и сбрасывать
@@ -546,6 +554,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 updateActiveSkipSegment(p.currentPosition)
                 updateBufferInfo(p)
                 updateTorrentStats(p)
+                prefetchSeekPreview(p)
 
                 // Если AFR еще не сработал, проверяем формат
                 if (!afrAppliedForCurrentItem) {
@@ -1591,6 +1600,86 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         _currentPosition.value = pos
         updateActiveSkipSegment(pos)
     }
+
+    // Frames around the seek target, null while there is nothing to show
+    private val _seekPreview = MutableLiveData<SeekPreview?>()
+    val seekPreview: LiveData<SeekPreview?> = _seekPreview
+    private val seekPreviewLoaderLazy = lazy { SeekPreviewLoader { _seekPreview.value = it } }
+
+    // What was prepared last: the player position is checked 5 times a second
+    private var prefetchedPreview: Pair<Uri, Int>? = null
+
+    /** Shows the film strip around [positionMs]. */
+    fun previewSeek(positionMs: Long) {
+        seekPreviewRequest(positionMs)?.let { seekPreviewLoaderLazy.value.request(it) }
+    }
+
+    /** Finishes a seek with the strip: the picture in the middle of it is what the video goes on from. */
+    fun seekToPreviewed(positionMs: Long) {
+        val fromMs = player?.currentPosition ?: 0L
+        val shownMs = if (seekPreviewLoaderLazy.isInitialized()) seekPreviewLoaderLazy.value.shownPositionMs(positionMs, fromMs) else null
+        seekTo(shownMs ?: positionMs)
+    }
+
+    /** Collects the frames of the whole video in advance. Waits until playback has a reserve. */
+    private fun prefetchSeekPreview(p: Player) {
+        if (isUserInteracting || !p.isPlaying || p.totalBufferedDuration < PREVIEW_PREFETCH_BUFFER_MS) return
+        val request = seekPreviewRequest(p.currentPosition) ?: return
+        val key = request.uri to request.center
+        if (key == prefetchedPreview) return
+        prefetchedPreview = key
+        seekPreviewLoaderLazy.value.prefetch(request)
+    }
+
+    private fun seekPreviewRequest(positionMs: Long): SeekPreviewLoader.Request? {
+        val duration = _duration.value ?: 0L
+        if (duration <= 0 || !repository.isSeekPreviewEnabled() || _isLive.value == true) return null
+        val media = player?.currentMediaItem ?: return null
+        val uri = media.localConfiguration?.uri ?: return null
+        val intervalMs = SeekPreviewLogic.intervalMs(repository.getSeekStepMs())
+        val manifest = player?.currentManifest
+        val isWeb = uri.scheme.equals("http", ignoreCase = true) || uri.scheme.equals("https", ignoreCase = true)
+        return SeekPreviewLoader.Request(
+            uri = uri,
+            stereoType = _inputType.value ?: StereoInputType.NONE,
+            intervalMs = intervalMs,
+            positionMs = positionMs,
+            center = SeekPreviewLogic.frameAt(positionMs, duration, intervalMs),
+            last = SeekPreviewLogic.lastFrame(duration, intervalMs),
+            // Frames of a file may be megabytes each: from the network only those nearby are taken in advance
+            wholeVideo = manifest is HlsManifest || manifest is DashManifest || !isWeb
+        ) {
+            val createSource = { playerManager.createPreviewDataSource(media.mediaId) }
+            when {
+                manifest is HlsManifest -> HlsPreviewSource(createSource, manifest.mediaPlaylist)
+                manifest is DashManifest -> DashPreviewSource(createSource, manifest)
+                manifest != null -> null
+                uri.scheme.equals(TorrentLogic.SCHEME, ignoreCase = true) ->
+                    TorrentPreviewSource(uri) { seekPreviewLoaderLazy.value.isUrgent }
+                // Not resolved yet, its source waits for that forever
+                uri.scheme.equals("magnet", ignoreCase = true) -> null
+                else -> FilePreviewSource(createSource, uri)
+            }
+        }
+    }
+
+    fun hideSeekPreview() {
+        if (!seekPreviewLoaderLazy.isInitialized()) return
+        seekPreviewLoaderLazy.value.cancel()
+        prefetchedPreview = null
+        _seekPreview.value = null
+    }
+
+    fun closeSeekPreview() {
+        hideSeekPreview()
+        if (seekPreviewLoaderLazy.isInitialized()) seekPreviewLoaderLazy.value.close()
+    }
+
+    /** Returns the bar and the time to the player position after a cancelled seek, also on pause. */
+    fun refreshPosition() {
+        _currentPosition.value = player?.currentPosition ?: return
+    }
+
     fun togglePlayPause() = playerManager.togglePlayPause()
     // Позицию текущей серии сохраняем до перехода: иначе она запишется только при паузе/выходе
     fun nextTrack() { if (player?.hasNextMediaItem() == true) { saveCurrentSettings(); player!!.seekToNextMediaItem() } }
@@ -3312,6 +3401,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         handler.removeCallbacks(progressUpdater)
         handler.removeCallbacks(afrAudioCheck)
         fpsDetector.stop()
+        if (seekPreviewLoaderLazy.isInitialized()) seekPreviewLoaderLazy.value.release()
         playerManager.releasePlayer(isFinalRelease = true, saveState = false)
         // Скачанные куски раздачи не храним: закрыли плеер - удаляем
         // viewModelScope здесь уже отменен, поэтому отдельный поток

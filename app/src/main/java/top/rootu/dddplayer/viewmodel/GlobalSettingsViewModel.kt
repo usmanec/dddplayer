@@ -177,6 +177,12 @@ class GlobalSettingsViewModel(application: Application) : AndroidViewModel(appli
     private val _externalPositionMode = MutableLiveData(repository.getExternalPositionMode())
     val externalPositionMode: LiveData<Int> = _externalPositionMode
 
+    private val _isSeekPreviewEnabled = MutableLiveData(repository.isSeekPreviewEnabled())
+    val isSeekPreviewEnabled: LiveData<Boolean> = _isSeekPreviewEnabled
+
+    private val _isSeekConfirmEnabled = MutableLiveData(repository.isSeekConfirmEnabled())
+    val isSeekConfirmEnabled: LiveData<Boolean> = _isSeekConfirmEnabled
+
     private val _seekStepMs = MutableLiveData(repository.getSeekStepMs())
     val seekStepMs: LiveData<Int> = _seekStepMs
 
@@ -505,6 +511,16 @@ class GlobalSettingsViewModel(application: Application) : AndroidViewModel(appli
     fun setAutoSkipDelaySeconds(seconds: Int) {
         repository.setAutoSkipDelaySeconds(seconds)
         _autoSkipDelaySeconds.value = seconds
+    }
+
+    fun toggleSeekPreview(enabled: Boolean) {
+        repository.setSeekPreviewEnabled(enabled)
+        _isSeekPreviewEnabled.value = enabled
+    }
+
+    fun toggleSeekConfirm(enabled: Boolean) {
+        repository.setSeekConfirmEnabled(enabled)
+        _isSeekConfirmEnabled.value = enabled
     }
 
     fun setSeekStepMs(ms: Int) {

@@ -242,6 +242,11 @@
     <string name="pref_pause_dim">Затемнение экрана на паузе</string>
     <string name="pref_seek_step">Шаг перемотки</string>
     <string name="pref_seek_step_desc">Насколько сдвигает одно нажатие ←/→; при удержании шаг растет</string>
+    <string name="pref_seek_preview">Превью при перемотке</string>
+    <string name="pref_seek_preview_desc">Показывает ленту кадров вокруг места, куда вы перематываете: MP4, MKV/WebM, HLS, DASH и торренты. Тратит дополнительный трафик и может тормозить слабые устройства. Для эфира и защищенного видео превью нет. Где кадра нет, показано время</string>
+    <string name="pref_seek_confirm">Перематывать после подтверждения</string>
+    <string name="pref_seek_confirm_desc">Стрелки ←/→ на пульте только выбирают место: OK — перейти, «Назад» — отменить. Удобно вместе с превью</string>
+    <string name="seek_confirm_hint">OK — перейти, Назад — отмена</string>
     <string name="seek_step_seconds_format">%1$d с</string>
     <string name="seek_step_half_second">0,5 с</string>
     <string name="pref_pause_dim_desc">Защищает OLED экраны от выгорания</string>

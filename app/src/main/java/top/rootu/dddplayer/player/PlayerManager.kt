@@ -25,6 +25,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.ChannelMixingAudioProcessor
 import androidx.media3.common.util.Util
+import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.ResolvingDataSource
@@ -355,6 +356,27 @@ class PlayerManager(
                 onMetadataAvailable?.invoke()
             },
             isMetadataParsed = { uri -> trackInfoByUri.containsKey(uri.toString()) }
+        )
+    }
+
+    /**
+     * Source for seek previews: the same headers and routing (SMB, TorBox) as playback,
+     * but without the one-time M3U probe response and without metadata parsing.
+     */
+    fun createPreviewDataSource(mediaId: String): DataSource {
+        val itemHeaders = requestHeaders(headersByMediaId[mediaId].orEmpty())
+        return ResolvingDataSource.Factory(SmbRoutingDataSource.Factory(previewDataSourceFactory)) { dataSpec ->
+            resolveTorBoxDataSpec(dataSpec).withAdditionalHeaders(itemHeaders)
+        }.createDataSource()
+    }
+
+    // A preview nobody waits for any more must not hold its thread for the long timeouts of playback
+    private val previewDataSourceFactory by lazy {
+        DefaultDataSource.Factory(
+            appContext,
+            OkHttpDataSource.Factory(
+                okHttpClient.newBuilder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(10, TimeUnit.SECONDS).build()
+            )
         )
     }
 

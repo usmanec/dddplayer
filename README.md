@@ -38,7 +38,7 @@ To experience the 3D effect, you will need **anaglyph glasses** (e.g., Red-Cyan)
 *   **Opening / ending / recap skipping**: segments from the launching app (`X-DDD-Segments`), AniSkip, TheIntroDB / IntroDB; skip button, marks on the seek bar, optional auto-skip with a delay, per-type colours and settings.
 *   **Voiceovers and audio overlays** as separate audio streams (`X-DDD-Voiceover-Path`, `X-DDD-Audio-Overlay`).
 *   **Quality selection by URL** (`ddd_quality`, `X-DDD-Quality`, per-episode qualities) and CDN failover.
-*   **Seeking**: tap and hold to seek, a seek strip without the full HUD, configurable step.
+*   **Seeking**: tap and hold to seek, a seek strip without the full HUD, configurable step, optional film strip of previews (MP4, MKV/WebM, HLS, DASH, torrents) and seeking after OK.
 
 *   **Stereo Formats Support**:
     *   Side-by-Side: SBS and anamorphic HSBS (Half SBS)

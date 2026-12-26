@@ -249,6 +249,11 @@
     <string name="pref_pause_dim">Dim screen on pause</string>
     <string name="pref_seek_step">Seek step</string>
     <string name="pref_seek_step_desc">How far one LEFT/RIGHT press moves; holding the button speeds it up</string>
+    <string name="pref_seek_preview">Preview while seeking</string>
+    <string name="pref_seek_preview_desc">Shows a film strip of frames around the moment you seek to: MP4, MKV/WebM, HLS, DASH and torrents. Uses extra traffic and may slow down weak devices. No previews for live streams and protected video. Where there is no frame, the time is shown</string>
+    <string name="pref_seek_confirm">Seek after confirmation</string>
+    <string name="pref_seek_confirm_desc">On the remote ←/→ only choose the moment: OK goes there, Back cancels. Handy with previews</string>
+    <string name="seek_confirm_hint">OK — go, Back — cancel</string>
     <string name="seek_step_seconds_format">%1$d s</string>
     <string name="seek_step_half_second">0.5 s</string>
     <string name="pref_pause_dim_desc">Protects OLED screens from burn-in</string>

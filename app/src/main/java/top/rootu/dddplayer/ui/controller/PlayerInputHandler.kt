@@ -33,10 +33,13 @@ class PlayerInputHandler(
 
     private var pendingSeekPosition: Long = -1L
     private var pendingSeekDelta: Long = 0L
+    // The video the pending seek is for: the playlist may move on before the confirmation
+    private var pendingMediaId: String? = null
     private val performSeekHandler = Handler(Looper.getMainLooper())
     private val performSeekRunnable = Runnable {
+        dropStaleSeek()
         if (pendingSeekPosition != -1L) {
-            viewModel.seekTo(pendingSeekPosition)
+            viewModel.seekToPreviewed(pendingSeekPosition)
             ui.hideSeekOverlay()
 
             // Сбрасываем состояние
@@ -48,6 +51,33 @@ class PlayerInputHandler(
             // Через небольшую задержку разрешаем обновление UI от плеера
             performSeekHandler.postDelayed({ viewModel.isUserInteracting = false }, 500)
         }
+    }
+
+    private val cancelSeekRunnable = Runnable { cancelPendingSeek() }
+    private var confirmDownTime = -1L
+    private var confirmEventTime = 0L
+
+    private fun currentMediaId() = viewModel.player?.currentMediaItem?.mediaId
+
+    /** Another video has started: the chosen moment has nothing to do with it. */
+    fun dropStaleSeek() {
+        if (pendingMediaId != currentMediaId()) cancelPendingSeek()
+    }
+
+    /** There is no way to confirm a seek in the PiP window. */
+    fun onEnterPictureInPicture() {
+        if (repo.isSeekConfirmEnabled()) cancelPendingSeek()
+    }
+
+    /** The video stays where it is, the seek overlay goes away. */
+    fun cancelPendingSeek() {
+        if (pendingSeekPosition == -1L) return
+        performSeekHandler.removeCallbacksAndMessages(null)
+        pendingSeekPosition = -1L
+        pendingSeekDelta = 0L
+        ui.hideSeekOverlay()
+        viewModel.isUserInteracting = false
+        viewModel.refreshPosition()
     }
 
     fun handleKeyEvent(event: KeyEvent, currentFocus: View?): Boolean {
@@ -72,6 +102,37 @@ class PlayerInputHandler(
                 }
             }
             return true
+        }
+
+        dropStaleSeek()
+        // While the moment is being chosen OK goes there and Back stays; without confirmation they only save the wait
+        if (pendingSeekPosition != -1L && (repo.isSeekConfirmEnabled() || repo.isSeekPreviewEnabled())) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                    confirmDownTime = event.downTime
+                    confirmEventTime = event.eventTime
+                    performSeekRunnable.run()
+                    return true
+                }
+                KeyEvent.KEYCODE_BACK -> {
+                    cancelPendingSeek()
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
+                KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUME_MUTE -> Unit
+                // Any other key does its usual work, and the seek is dropped
+                else -> cancelPendingSeek()
+            }
+        }
+        // The rest of a long OK press that confirmed the seek must not pause the video
+        // (some remotes send it as separate presses, see handleSeekBarSeek)
+        val isOk = event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER
+        if (isOk && confirmDownTime != -1L) {
+            if (event.downTime == confirmDownTime || event.eventTime - confirmEventTime in 0..HOLD_GAP_MS) {
+                confirmEventTime = event.eventTime
+                return true
+            }
+            confirmDownTime = -1L
         }
 
         // 2. Навигация в плеере
@@ -170,6 +231,7 @@ class PlayerInputHandler(
 
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
                 if (!ui.controlsView.isVisible && isLiveMode) {
+                    cancelPendingSeek()
                     viewModel.zapChannel(if (event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) 1 else -1)
                     return true
                 }
@@ -204,7 +266,8 @@ class PlayerInputHandler(
 
         val delayMillis = 500L // Серия нажатий копится до этой паузы, затем один seek
 
-        performSeekHandler.removeCallbacks(performSeekRunnable)
+        // Also the delayed return to the player position after the previous seek
+        performSeekHandler.removeCallbacksAndMessages(null)
 
         val gap = event.eventTime - lastSeekEventTime
         // Некоторые пульты (в т.ч. Box R) присылают автоповтор как обычное нажатие
@@ -237,6 +300,7 @@ class PlayerInputHandler(
 
         // Обновляем состояние
         pendingSeekPosition = target
+        pendingMediaId = currentMediaId()
 
         // Считаем общую дельту от реальной позиции плеера (для оверлея)
         val realPos = viewModel.player?.currentPosition ?: 0L
@@ -250,20 +314,25 @@ class PlayerInputHandler(
         viewModel.isUserInteracting = true
         ui.seekBar.progress = target.toInt()
         ui.updateTimeLabels(target, duration, speed, isLive, liveOffset)
-        ui.showSeekOverlay(pendingSeekDelta, target, duration, isLive, liveOffset)
+        ui.showSeekOverlay(pendingSeekDelta, target, duration, isLive, liveOffset, needsConfirm = repo.isSeekConfirmEnabled())
 
         // Планируем выполнение seek через seekDelay
         // Если пользователь нажмет еще раз до этого времени, таймер сбросится
-        performSeekHandler.postDelayed(performSeekRunnable, seekDelay)
+        if (repo.isSeekConfirmEnabled()) performSeekHandler.postDelayed(cancelSeekRunnable, CONFIRM_TIMEOUT_MS)
+        else performSeekHandler.postDelayed(performSeekRunnable, seekDelay)
         return true
     }
 
     fun cleanup() {
         performSeekHandler.removeCallbacksAndMessages(null)
+        // The view model outlives the screen: without this the bar would not follow the player any more
+        viewModel.isUserInteracting = false
     }
 
     private companion object {
         // Интервал между событиями короче этого — автоповтор, а не отдельное нажатие
         const val HOLD_GAP_MS = 120L
+        // A forgotten seek without confirmation is dropped
+        const val CONFIRM_TIMEOUT_MS = 15_000L
     }
 }

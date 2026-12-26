@@ -225,6 +225,11 @@
     <string name="pref_pause_dim">Затемнювати екран на паузі</string>
     <string name="pref_seek_step">Крок перемотування</string>
     <string name="pref_seek_step_desc">Наскільки зсуває одне натискання ←/→; при утриманні крок зростає</string>
+    <string name="pref_seek_preview">Прев’ю під час перемотування</string>
+    <string name="pref_seek_preview_desc">Показує стрічку кадрів навколо місця, куди ви перемотуєте: MP4, MKV/WebM, HLS, DASH і торенти. Витрачає додатковий трафік і може гальмувати слабкі пристрої. Для ефіру та захищеного відео прев’ю немає. Де кадру немає, показано час</string>
+    <string name="pref_seek_confirm">Перемотувати після підтвердження</string>
+    <string name="pref_seek_confirm_desc">Стрілки ←/→ на пульті лише вибирають місце: OK — перейти, «Назад» — скасувати. Зручно разом із прев’ю</string>
+    <string name="seek_confirm_hint">OK — перейти, Назад — скасувати</string>
     <string name="seek_step_seconds_format">%1$d с</string>
     <string name="seek_step_half_second">0,5 с</string>
     <string name="pref_pause_dim_desc">Захищає OLED екрани від вигоряння</string>

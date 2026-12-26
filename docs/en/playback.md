@@ -165,6 +165,34 @@ Media3 does not expose container chapters, so the player reads them itself:
 
 The parser is covered by unit tests (`ChapterParserTest`): nested `ChapterAtom`, `SeekHead` beyond the window, a secondary `SeekHead`, a walk without `SeekHead`, mojibake and MP4 `chpl`.
 
+## Seek previews
+
+Option `seek_preview`, off by default. `PlayerUiController.onSeekTarget` reports the target while the seek overlay is shown
+(remote, swipe, dragging the seek bar). `SeekPreviewLoader` collects small frames, `SeekPreviewStrip` draws them as a film strip above
+the progress bar. The playing video is not touched until the seek is finished.
+
+- One tile is one seek step, at least 5 s. A tile shows the nearest keyframe; if that frame belongs to a neighbour (the video has no keyframe of
+  its own there), the tile is dimmed. A frame that is not loaded is a tile with the time, another picture is never put in its place.
+- `seekToPreviewed`: playback goes on from the keyframe in the middle of the strip, not from the exact target, so the first picture is the one
+  that was on the tile.
+- Loading: while the strip is open only what is on the screen, from the target to the edges, 2 pieces at a time; passed frames are dropped even
+  in the middle of a download. While playing, one frame at a time with pauses, for the whole video: first every 32nd frame, then every 16th and so
+  on. A long film gets rarer frames, about one in a minute or so.
+- Fast seeking zooms the strip out: every other tile is squeezed out between its neighbours (`SeekPreviewLogic.zoom`, `stride`). Those that stay
+  are the ones loaded first.
+- `KeyframeDecoder`: one `MediaCodec` for all the frames. A software decoder is preferred: on Amlogic a second hardware one next to the playing
+  video was followed by sound out of sync. A hardware one is used only for what software cannot do (10-bit HEVC), only while the strip is open.
+- Sources (`PreviewSource`) go through the player's headers, SMB and TorBox:
+  - `HlsPreviewSource`, `DashPreviewSource`: the quality being played for HLS (a server may give access to one at a time), the lightest one for
+    DASH. For fragmented MP4 `FragmentKeyframes` reads the table of the segment (`logic/Mp4Fragments`) and downloads only the needed keyframe;
+    a TS segment is read until its first keyframe. If the server answers 401, 403, 410 or 429, nothing more is asked for.
+  - `FilePreviewSource`: MP4, MKV and others with an index, by Media3's extractors. A server without ranges and TorrServer are refused.
+  - `TorrentPreviewSource`: reads the file without a `FileStream`, which would move the download window. A missing piece is asked for with a
+    priority below what the player reads now; in advance only when everything the player wants is downloaded.
+- No previews (only times): protected video, SmoothStreaming, files without an index. No strip at all for live streams.
+
+Option `seek_confirm`, off by default: with the remote ←/→ only choose the moment, OK goes there, Back cancels, 15 s without an answer too.
+
 ## Portrait and the rotate button (phones)
 
 The activity declares `fullUser` and handles `orientation|screenSize` itself, so rotation does not restart playback and

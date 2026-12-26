@@ -165,6 +165,10 @@ class GlobalSettingsActivity : AppCompatActivity() {
     private lateinit var textAfrPauseValue: TextView
     private lateinit var itemSeekStep: LinearLayout
     private lateinit var textSeekStepValue: TextView
+    private lateinit var itemSeekPreview: LinearLayout
+    private lateinit var switchSeekPreview: SwitchCompat
+    private lateinit var itemSeekConfirm: LinearLayout
+    private lateinit var switchSeekConfirm: SwitchCompat
     private lateinit var itemAfrSkipShorts: LinearLayout
     private lateinit var switchAfrSkipShorts: SwitchCompat
     private lateinit var itemSkipSilence: LinearLayout
@@ -519,6 +523,10 @@ class GlobalSettingsActivity : AppCompatActivity() {
         textAfrPauseValue = findViewById(R.id.text_afr_pause_value)
         itemSeekStep = findViewById(R.id.item_seek_step)
         textSeekStepValue = findViewById(R.id.text_seek_step_value)
+        itemSeekPreview = findViewById(R.id.item_seek_preview)
+        switchSeekPreview = findViewById(R.id.switch_seek_preview)
+        itemSeekConfirm = findViewById(R.id.item_seek_confirm)
+        switchSeekConfirm = findViewById(R.id.switch_seek_confirm)
         itemAfrSkipShorts = findViewById(R.id.item_afr_skip_shorts)
         switchAfrSkipShorts = findViewById(R.id.switch_afr_skip_shorts)
         itemSkipSilence = findViewById(R.id.item_skip_silence)
@@ -851,6 +859,12 @@ class GlobalSettingsActivity : AppCompatActivity() {
                 settingsViewModel.setExternalPositionMode(it)
             }
         }
+        itemSeekPreview.setOnClickListener {
+            settingsViewModel.toggleSeekPreview(!switchSeekPreview.isChecked)
+        }
+        itemSeekConfirm.setOnClickListener {
+            settingsViewModel.toggleSeekConfirm(!switchSeekConfirm.isChecked)
+        }
         itemSeekStep.setOnClickListener {
             val steps = SeekStepLogic.STEPS
             val current = settingsViewModel.seekStepMs.value ?: SeekStepLogic.DEFAULT_STEP_MS
@@ -1138,6 +1152,12 @@ class GlobalSettingsActivity : AppCompatActivity() {
             settingsViewModel.skipSegmentsColors.getValue(type).observe(this) { index ->
                 textSkipColorValue.getValue(type).setText(skipSegmentsColorNames.getOrElse(index) { skipSegmentsColorNames[0] })
             }
+        }
+        settingsViewModel.isSeekPreviewEnabled.observe(this) { enabled ->
+            switchSeekPreview.isChecked = enabled
+        }
+        settingsViewModel.isSeekConfirmEnabled.observe(this) { enabled ->
+            switchSeekConfirm.isChecked = enabled
         }
         settingsViewModel.isSkipSegmentsMarksEnabled.observe(this) { enabled ->
             switchSkipSegmentsMarks.isChecked = enabled

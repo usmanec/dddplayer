@@ -1,0 +1,403 @@
+package top.rootu.dddplayer.player
+
+import android.graphics.Bitmap
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.os.Process
+import android.os.SystemClock
+import android.util.Log
+import android.util.SparseArray
+import androidx.media3.datasource.HttpDataSource
+import top.rootu.dddplayer.logic.SeekPreviewLogic
+import top.rootu.dddplayer.logic.StereoFormatLogic
+import top.rootu.dddplayer.model.StereoInputType
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.abs
+
+/**
+ * Film strip around the seek target: frames are at their number * [intervalMs]. [target] is a whole number when the strip
+ * stands, and anything in between while it moves; [zoom] is how many frames one tile stands for then. A frame that is not loaded yet is null; [isRepeated] means that
+ * its picture belongs to a neighbour: the video has no keyframe of its own there.
+ */
+class SeekPreview(
+    val target: Float, val zoom: Float, val last: Int, val intervalMs: Long, val frame: (Int) -> Bitmap?, val isRepeated: (Int) -> Boolean
+)
+
+/**
+ * Collects small frames of a video while it plays, so that a seek only has to draw them.
+ * Pieces of video are downloaded several at a time, one decoder takes them in turn.
+ * Public methods and [onPreview] are for the main thread.
+ */
+class SeekPreviewLoader(private val onPreview: (SeekPreview) -> Unit) {
+
+    class Request(
+        val uri: Uri,
+        val stereoType: StereoInputType,
+        val intervalMs: Long,
+        val positionMs: Long,
+        val center: Int,
+        val last: Int,
+        /** False if frames far from the playing position are too expensive to load in advance. */
+        val wholeVideo: Boolean,
+        /** Null if this video cannot give frames: the strip then shows only the times. */
+        val createSource: () -> PreviewSource?
+    )
+
+    private val downloads = executor("SeekPreviewLoad", DOWNLOADS)
+    private val decoding = executor("SeekPreviewDecode", 1)
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val decoder = KeyframeDecoder()
+    private val restDecoder = Runnable { decoding.execute(decoder::rest) }
+
+    // Main thread
+    private var video: SeekPreviewVideo? = null
+    private var shown: Request? = null
+    private var lastRequestAt = 0L
+    private var isMoving = false
+    private var lastPositionMs = 0L
+    // Frames a second, smoothed
+    private var pace = 0f
+    private val loadNeighbours = Runnable {
+        isMoving = false
+        pace = 0f
+        publish()
+        shown?.let { load(videoFor(it), it, SeekPreviewLogic.window(it.center, it.last), isUrgent = true) }
+        decoding.execute(::decodeDownloaded)
+    }
+
+    // Guarded by lock
+    private val lock = Any()
+    private var queue: List<Int> = emptyList()
+    private var queueVideo: SeekPreviewVideo? = null
+    private var center = 0
+    // How far from it a frame is still on the screen
+    private var reach = 0
+    private var urgent = false
+
+    /** The strip is on the screen: its frames are needed now. */
+    val isUrgent: Boolean get() = synchronized(lock) { urgent }
+    private var workers = 0
+    private val downloaded = LinkedHashMap<Int, Keyframe>()
+
+    /** Shows the strip at once, with what is already loaded. */
+    fun request(request: Request) {
+        val video = videoFor(request)
+        shown = request
+        mainHandler.removeCallbacks(restDecoder)
+        // While the strip is running past, only what is near the target is worth loading; the rest waits until it stops
+        val now = SystemClock.uptimeMillis()
+        val passedMs = now - lastRequestAt
+        isMoving = passedMs < SETTLE_MS
+        if (isMoving) {
+            val current = abs(request.positionMs - lastPositionMs) * 1000f / request.intervalMs / passedMs.coerceAtLeast(1)
+            pace += (current - pace) * PACE_SMOOTHING
+        } else {
+            pace = 0f
+        }
+        lastRequestAt = now
+        lastPositionMs = request.positionMs
+        val stride = SeekPreviewLogic.stride(SeekPreviewLogic.zoom(pace))
+        publish()
+        val window = SeekPreviewLogic.window(request.center, request.last, stride)
+        load(video, request, if (isMoving) window.take(MOVING_FRAMES) else window, isUrgent = true, stride)
+        decoding.execute(::decodeDownloaded)
+        mainHandler.removeCallbacks(loadNeighbours)
+        if (isMoving) mainHandler.postDelayed(loadNeighbours, SETTLE_MS)
+    }
+
+    /** Loads the frames of the whole video little by little. */
+    fun prefetch(request: Request) {
+        if (shown != null) return
+        load(videoFor(request), request, SeekPreviewLogic.loadOrder(request.center, request.last, request.wholeVideo), isUrgent = false)
+    }
+
+    /** The strip is hidden. */
+    fun cancel() {
+        shown = null
+        mainHandler.removeCallbacks(loadNeighbours)
+        synchronized(lock) {
+            queue = emptyList()
+            urgent = false
+        }
+        decoding.execute(::decodeDownloaded)
+        // It takes longer to make than to decode a frame: it stays for a while in case the user seeks again
+        mainHandler.removeCallbacks(restDecoder)
+        mainHandler.postDelayed(restDecoder, DECODER_REST_MS)
+    }
+
+    /** Drops the frames and the decoder. */
+    fun close() {
+        shown = null
+        mainHandler.removeCallbacks(loadNeighbours)
+        val old = video
+        video = null
+        synchronized(lock) {
+            queue = emptyList()
+            queueVideo = null
+            downloaded.clear()
+        }
+        decoding.execute { decoder.release() }
+        downloads.execute { old?.release() }
+    }
+
+    fun release() {
+        close()
+        downloads.shutdown()
+        decoding.shutdown()
+    }
+
+    /**
+     * Where to go for the user to see exactly the picture that is in the middle of the strip, null if it is not loaded.
+     * Never against the direction of the seek.
+     */
+    fun shownPositionMs(positionMs: Long, fromMs: Long): Long? {
+        val request = shown ?: return null
+        val video = video ?: return null
+        val number = request.center
+        if (video.frame(number) == null || video.isRepeated(number)) return null
+        val timeMs = video.timeMs(number) ?: return null
+        return timeMs.takeIf { if (positionMs >= fromMs) it > fromMs else it < fromMs }
+    }
+
+    private fun videoFor(request: Request): SeekPreviewVideo =
+        video?.takeIf { it.matches(request) } ?: run {
+            close()
+            SeekPreviewVideo(request).also { video = it }
+        }
+
+    private fun load(video: SeekPreviewVideo, request: Request, numbers: List<Int>, isUrgent: Boolean, stride: Int = 1) {
+        synchronized(lock) {
+            queueVideo = video
+            center = request.center
+            reach = SeekPreviewLogic.SIDE_FRAMES * stride
+            urgent = isUrgent
+            queue = numbers.filter { video.needs(it) }
+            val wanted = minOf(if (isUrgent) DOWNLOADS else 1, queue.size)
+            while (workers < wanted) {
+                workers++
+                downloads.execute(::work)
+            }
+        }
+    }
+
+    /** During a seek a frame that has left the screen only stands in the way of those that are on it. */
+    private fun isNeeded(video: SeekPreviewVideo, number: Int): Boolean = synchronized(lock) {
+        queueVideo === video && (!urgent || abs(number - center) <= reach)
+    }
+
+    private fun work() {
+        while (true) {
+            var video: SeekPreviewVideo? = null
+            var number = -1
+            synchronized(lock) {
+                val current = queueVideo
+                val next = if (current == null || current.unsupported || (!urgent && workers > 1)) null
+                else queue.firstOrNull { (urgent || current.isWorthPrefetching(it, center)) && current.claim(it) }
+                if (current == null || next == null) {
+                    workers--
+                    return
+                }
+                queue = queue - next
+                video = current
+                number = next
+            }
+            val loading = video ?: return
+            val keyframe = loading.download(number) { isNeeded(loading, number) }
+            if (keyframe != null) {
+                synchronized(lock) { if (queueVideo === loading) downloaded[number] = keyframe }
+                // The next piece is downloaded meanwhile
+                decoding.execute(::decodeDownloaded)
+            }
+            if (keyframe == null) continue
+            // The server must not see a flood of requests, and the player needs the network too
+            var waited = 0L
+            while (waited < BACKGROUND_PAUSE_MS && synchronized(lock) { !urgent }) {
+                Thread.sleep(50)
+                waited += 50
+            }
+        }
+    }
+
+    /** What is on the screen goes first, the nearest to the target; passed frames wait until the strip is closed. */
+    private fun decodeDownloaded() {
+        while (true) {
+            var video: SeekPreviewVideo? = null
+            var number = -1
+            var keyframe: Keyframe? = null
+            synchronized(lock) {
+                // A hardware decoder works only while the strip is open: until then the frames wait as they are, 0.1 MB each
+                val nearest = if (!urgent && decoder.isHardware) null
+                else downloaded.keys.filter { !urgent || abs(it - center) <= reach }.minByOrNull { abs(it - center) }
+                number = nearest ?: return
+                keyframe = downloaded.remove(number)
+                video = queueVideo
+            }
+            val current = video ?: return
+            current.decode(number, keyframe ?: return, decoder)
+            mainHandler.post { if (this.video === current) publish() }
+        }
+    }
+
+    private fun publish() {
+        val request = shown ?: return
+        val video = video ?: return
+        val target = if (isMoving) (request.positionMs.toFloat() / request.intervalMs).coerceAtMost(request.last.toFloat())
+        else request.center.toFloat()
+        onPreview(SeekPreview(target, SeekPreviewLogic.zoom(pace), request.last, request.intervalMs, video::frame, video::isRepeated))
+    }
+
+    private fun executor(name: String, threads: Int) = ThreadPoolExecutor(
+        threads, threads, 0L, TimeUnit.MILLISECONDS, LinkedBlockingQueue(), { lowPriorityThread(name, it) },
+        // A download may end after the player is closed: its frame is of no use then
+        ThreadPoolExecutor.DiscardPolicy()
+    )
+
+    private fun lowPriorityThread(name: String, work: Runnable) = Thread({
+        // Below the interface and playback, but not in the background group: that one hardly gets any time
+        Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT + 5)
+        work.run()
+    }, name)
+
+    private companion object {
+        // One frame takes 0.15 s, four at once 0.8 s each: the network is the limit
+        const val DOWNLOADS = 2
+        const val BACKGROUND_PAUSE_MS = 500L
+        // Longer than between the steps of a held button
+        const val SETTLE_MS = 180L
+        const val MOVING_FRAMES = 3
+        const val DECODER_REST_MS = 10_000L
+        const val PACE_SMOOTHING = 0.3f
+    }
+}
+
+/** Frames of one video. */
+private class SeekPreviewVideo(private val request: SeekPreviewLoader.Request) {
+
+    private val source: PreviewSource? = request.createSource()
+
+    // Guarded by frames. Null is a frame that is loading or did not load: it is not asked for again
+    private val frames = SparseArray<Bitmap?>()
+    private val times = SparseArray<Long>()
+    private val failuresInRow = AtomicInteger()
+
+    @Volatile
+    private var averageCost = 0
+
+    /** Only the times are shown. */
+    @Volatile
+    var unsupported = source == null
+        private set
+
+    fun matches(other: SeekPreviewLoader.Request) = request.uri == other.uri &&
+        request.stereoType == other.stereoType && request.intervalMs == other.intervalMs && request.last == other.last
+
+    fun needs(number: Int): Boolean = synchronized(frames) { frames.indexOfKey(number) < 0 }
+
+    /** Where keyframes are far from the beginnings of segments every frame costs half a segment: only rare ones are taken then. */
+    fun isWorthPrefetching(number: Int, center: Int): Boolean =
+        averageCost < HEAVY_FRAME_BYTES || abs(number - center) <= SeekPreviewLogic.SIDE_FRAMES + 2 || number % HEAVY_STEP == 0
+
+    /** True if nobody has taken this frame yet. */
+    fun claim(number: Int): Boolean = synchronized(frames) {
+        (frames.indexOfKey(number) < 0).also { if (it) frames.put(number, null) }
+    }
+
+    fun frame(number: Int): Bitmap? = synchronized(frames) { frames.get(number) }
+
+    /** Rounded up, so that a seek there begins with this very keyframe and not with the one before it. */
+    fun timeMs(number: Int): Long? = synchronized(frames) { times.get(number) }?.let { (it + 999) / 1000 }
+
+    fun isRepeated(number: Int): Boolean {
+        val timeMs = timeMs(number) ?: return false
+        // Not the nearest tile to its own picture, and the nearest one shows it too
+        val owner = ((timeMs + request.intervalMs / 2) / request.intervalMs).toInt()
+        return owner != number && timeMs(owner) == timeMs
+    }
+
+    /** Drops the frames farthest from [number] when there are too many. */
+    private fun trim(number: Int) = synchronized(frames) {
+        while (frames.size() > SeekPreviewLogic.MAX_FRAMES) {
+            val first = frames.keyAt(0)
+            val last = frames.keyAt(frames.size() - 1)
+            frames.remove(if (number - first > last - number) first else last)
+        }
+    }
+
+    /** Null if it did not load; it may be asked for again only if it was not needed any more. */
+    fun download(number: Int, isNeeded: () -> Boolean): Keyframe? {
+        val started = SystemClock.elapsedRealtime()
+        return try {
+            source?.read(number * request.intervalMs, isNeeded)
+                .also { Log.d(TAG, "frame $number of ${request.last}: ${(it?.data?.size ?: 0) / 1024} of ${(it?.cost ?: 0) / 1024} KB, read in ${SystemClock.elapsedRealtime() - started} ms") }
+                ?.also { averageCost = if (averageCost == 0) it.cost else (averageCost * 3 + it.cost) / 4 }
+        } catch (_: PreviewNotNeededException) {
+            Log.d(TAG, "frame $number: passed")
+            synchronized(frames) { frames.remove(number) }
+            null
+        } catch (e: Exception) {
+            Log.w(TAG, "No preview: $e")
+            // The server refuses: asking on could cost the playing video its access
+            if (e is UnsupportedPreviewException || e is HttpDataSource.InvalidResponseCodeException && e.responseCode in REFUSALS) unsupported = true
+            failed()
+            null
+        }
+    }
+
+    private fun failed() {
+        if (failuresInRow.incrementAndGet() >= MAX_FAILURES_IN_ROW) unsupported = true
+    }
+
+    fun decode(number: Int, keyframe: Keyframe, decoder: KeyframeDecoder) {
+        val started = SystemClock.elapsedRealtime()
+        // A side by side pair is cut in half, so it is asked for twice as large
+        val factor = if (request.stereoType == StereoInputType.NONE) 1 else 2
+        val frame = try {
+            prepare(decoder.decode(keyframe, WIDTH * factor, HEIGHT * factor))
+        } catch (e: Exception) {
+            Log.w(TAG, "No frame: $e")
+            null
+        }
+        if (frame != null) {
+            synchronized(frames) {
+                frames.put(number, frame)
+                times.put(number, keyframe.timeUs)
+            }
+            trim(number)
+            failuresInRow.set(0)
+        } else {
+            failed()
+        }
+        Log.d(TAG, "frame $number: ${frame?.width}x${frame?.height}, decoded in ${SystemClock.elapsedRealtime() - started} ms")
+    }
+
+    /** One eye, small, two bytes per pixel. */
+    private fun prepare(frame: Bitmap): Bitmap {
+        if (request.stereoType == StereoInputType.NONE) return frame
+        val eye = StereoFormatLogic.singleEye(request.stereoType, frame.width, frame.height)
+        val scale = minOf(1f, WIDTH.toFloat() / eye.width, HEIGHT.toFloat() / eye.height)
+        val cropped = Bitmap.createBitmap(frame, 0, 0, eye.cropWidth, eye.cropHeight)
+        return Bitmap.createScaledBitmap(
+            cropped, (eye.width * scale).toInt().coerceAtLeast(1), (eye.height * scale).toInt().coerceAtLeast(1), true
+        )
+    }
+
+    fun release() {
+        source?.release()
+    }
+
+    private companion object {
+        const val TAG = "SeekPreview"
+        // 115 KB each, SeekPreviewLogic.MAX_FRAMES of them at most
+        const val WIDTH = 320
+        const val HEIGHT = 180
+        const val MAX_FAILURES_IN_ROW = 3
+        const val HEAVY_FRAME_BYTES = 300 * 1024
+        // One in 40 seconds with the usual step of 5; a power of two, like the frames of a zoomed out strip
+        const val HEAVY_STEP = 8
+        val REFUSALS = setOf(401, 403, 410, 429)
+    }
+}

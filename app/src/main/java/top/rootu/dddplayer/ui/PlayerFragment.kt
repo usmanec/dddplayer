@@ -206,6 +206,14 @@ class PlayerFragment : Fragment(), OnSurfaceReadyListener {
         ui.updateClockTransparency(settingsRepo.getClockTransparency())
         applyBufferDisplayMode(settingsRepo.getBufferDisplayMode())
 
+        ui.onSeekTarget = { target ->
+            if (target != null) {
+                viewModel.previewSeek(target)
+            } else {
+                viewModel.hideSeekPreview()
+            }
+        }
+
         inputHandler = PlayerInputHandler(
             viewModel, settingsViewModel, ui,
             settingsRepo,
@@ -577,7 +585,7 @@ class PlayerFragment : Fragment(), OnSurfaceReadyListener {
 
         // 1. Завершение перемотки
         if (swipeAction == SettingsRepository.SWIPE_SEEK && isSwipeSeeking) {
-            viewModel.seekTo(swipeSeekCurrentPosition)
+            viewModel.seekToPreviewed(swipeSeekCurrentPosition)
             ui.hideSeekOverlay()
             isSwipeSeeking = false
             timerController.resetControlsTimer()
@@ -832,6 +840,11 @@ class PlayerFragment : Fragment(), OnSurfaceReadyListener {
                     val liveOffset = if (isLive) (duration - progress.toLong()).coerceAtLeast(0) else 0L
 
                     ui.updateTimeLabels(progress.toLong(), duration, speed, isLive, liveOffset)
+                    // Without previews a drag shows only the time next to the bar
+                    if (!isLive && viewModel.isUserInteracting && SettingsRepository.getInstance(requireContext().applicationContext).isSeekPreviewEnabled()) {
+                        val delta = progress - (viewModel.player?.currentPosition ?: 0L)
+                        ui.showSeekOverlay(delta, progress.toLong(), duration)
+                    }
                 }
             }
             override fun onStartTrackingTouch(seekBar: android.widget.SeekBar?) {
@@ -839,7 +852,8 @@ class PlayerFragment : Fragment(), OnSurfaceReadyListener {
                 timerController.stopControlsTimer()
             }
             override fun onStopTrackingTouch(seekBar: android.widget.SeekBar?) {
-                seekBar?.progress?.let { viewModel.seekTo(it.toLong()) }
+                seekBar?.progress?.let { viewModel.seekToPreviewed(it.toLong()) }
+                ui.hideSeekOverlay()
                 viewModel.isUserInteracting = false
                 timerController.resetControlsTimer()
             }
@@ -1614,7 +1628,11 @@ class PlayerFragment : Fragment(), OnSurfaceReadyListener {
                 updateTimeLabelsUI(position)
             }
         }
-        viewModel.videoTitle.observe(viewLifecycleOwner) { refreshInfoPanelData() }
+        viewModel.seekPreview.observe(viewLifecycleOwner) { ui.setSeekPreview(it) }
+        viewModel.videoTitle.observe(viewLifecycleOwner) {
+            refreshInfoPanelData()
+            inputHandler.dropStaleSeek()
+        }
 
         viewModel.activeSkipSegment.observe(viewLifecycleOwner) { segment ->
             ui.skipSegmentButton.isVisible = segment != null
@@ -2440,6 +2458,8 @@ class PlayerFragment : Fragment(), OnSurfaceReadyListener {
     }
 
     override fun onStop() {
+        inputHandler.cancelPendingSeek()
+        viewModel.closeSeekPreview()
         viewModel.pauseDirectAudioRecovery()
         // Cancel delayed AFR resume when leaving the screen so playback does not start in background
         val pausedByAfr = afrPausedPlayback
@@ -2467,6 +2487,7 @@ class PlayerFragment : Fragment(), OnSurfaceReadyListener {
         if (_ui == null) return
         if (enabled) {
             dimJob?.cancel()
+            inputHandler.onEnterPictureInPicture()
             timerController.stopControlsTimer()
             settingsViewModel.closePanel()
             sideMenuDialog?.dismiss()
