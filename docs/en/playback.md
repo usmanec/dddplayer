@@ -177,7 +177,8 @@ the progress bar. The playing video is not touched until the seek is finished.
   that was on the tile.
 - Loading: while the strip is open only what is on the screen, from the target to the edges, 2 pieces at a time; passed frames are dropped even
   in the middle of a download. While playing, one frame at a time with pauses, for the whole video: first every 32nd frame, then every 16th and so
-  on. A long film gets rarer frames, about one in a minute or so.
+  on. A long film gets rarer frames, about one in a minute or so. Nothing is loaded in advance for Alloha (`/play.m3u8` of LampaX's local server,
+  `SeekPreviewLogic.mayPrefetch`): it blocks a viewer who takes pieces from all over the episode.
 - Fast seeking zooms the strip out: every other tile is squeezed out between its neighbours (`SeekPreviewLogic.zoom`, `stride`). Those that stay
   are the ones loaded first.
 - `KeyframeDecoder`: one `MediaCodec` for all the frames. A software decoder is preferred: on Amlogic a second hardware one next to the playing

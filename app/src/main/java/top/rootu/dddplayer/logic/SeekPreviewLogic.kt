@@ -17,6 +17,13 @@ object SeekPreviewLogic {
     private const val CALM_PACE = 5f
     private const val MAX_ZOOM = 32f
 
+    /**
+     * Whether frames may be loaded before anyone seeks. Not from Alloha, whose video goes through the server of LampaX or of
+     * Lampa's plugin (/play.m3u8): it watches what a viewer asks for and closes the session of one who takes pieces from all
+     * over the episode. The strip itself still loads its frames.
+     */
+    fun mayPrefetch(path: String?): Boolean = path != "/play.m3u8"
+
     /** One press of the remote moves the strip by exactly one frame. */
     fun intervalMs(seekStepMs: Int): Long = maxOf(seekStepMs.toLong(), MIN_INTERVAL_MS)
 

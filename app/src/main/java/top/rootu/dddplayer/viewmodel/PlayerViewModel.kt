@@ -1626,6 +1626,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private fun prefetchSeekPreview(p: Player) {
         if (isUserInteracting || !p.isPlaying || p.totalBufferedDuration < PREVIEW_PREFETCH_BUFFER_MS) return
         val request = seekPreviewRequest(p.currentPosition) ?: return
+        if (!SeekPreviewLogic.mayPrefetch(request.uri.path)) return
         val key = request.uri to request.center
         if (key == prefetchedPreview) return
         prefetchedPreview = key

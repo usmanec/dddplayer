@@ -1,6 +1,7 @@
 package top.rootu.dddplayer.logic
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -48,5 +49,12 @@ class SeekPreviewLogicTest {
         assertEquals(4, SeekPreviewLogic.stride(SeekPreviewLogic.zoom(35f)))
         assertEquals(32, SeekPreviewLogic.stride(SeekPreviewLogic.zoom(10_000f)))
         assertEquals(listOf(48, 52, 44, 56, 40, 60, 36), SeekPreviewLogic.window(center = 49, last = 100, stride = 4))
+    }
+
+    @Test
+    fun `nothing is loaded in advance from Alloha`() {
+        assertFalse(SeekPreviewLogic.mayPrefetch("/play.m3u8"))
+        assertTrue(SeekPreviewLogic.mayPrefetch("/video/index.m3u8"))
+        assertTrue(SeekPreviewLogic.mayPrefetch(null))
     }
 }
