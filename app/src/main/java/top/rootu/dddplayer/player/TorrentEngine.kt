@@ -432,33 +432,71 @@ object TorrentEngine {
         }
 
         /**
-         * Asks for the piece at [position]. [isUrgent]: the user is looking at this place; it still goes after the pieces
-         * the player reads now, those have deadlines. Otherwise only if everything the player wants is downloaded.
-         * False if the piece was not asked for.
+         * Asks for the piece at [position]. [isUrgent]: the user is looking at this place; see [hurry] for its turn among the
+         * pieces of the player. Otherwise only if everything the player wants is downloaded.
+         * False if the piece was not asked for. Null if it has to wait: with [isAlone] a piece does not share the speed with
+         * another urgent one, except the piece at [instead] that it takes the place of.
          */
-        fun want(position: Long, isUrgent: Boolean): Boolean {
+        fun want(position: Long, isUrgent: Boolean, isAlone: Boolean, instead: Long?): Boolean? {
+            val piece = pieceAt(position)
             synchronized(wanted) {
-                if (!isUrgent && !hasSpareTime()) return false
+                if (!isUrgent && !hasPieces(Priority.LOW)) return false
+                if (isUrgent && isAlone && torrent.previewPieces.any { (other, want) ->
+                        other != piece && other != instead?.let(::pieceAt) && want.priority != Priority.LOW
+                    }) return null
                 // Neighbouring frames are often in the same piece
-                val want = torrent.previewPieces.getOrPut(pieceAt(position)) { PreviewWant() }
+                val want = torrent.previewPieces.getOrPut(piece) { PreviewWant() }
                 want.count++
-                if (isUrgent) want.priority = Priority.DEFAULT
+                if (isUrgent && want.priority == Priority.LOW) want.priority = Priority.DEFAULT
             }
             applyPriorities(torrent, handle, numPieces)
             return true
         }
 
-        fun forget(position: Long) {
+        /**
+         * While the user is looking puts the piece before those of the player if it has a reserve, and back behind them when it
+         * is left without the piece it reads. To be called again and again: the player goes on meanwhile.
+         */
+        fun hurry(position: Long, isUrgent: Boolean) {
+            val piece = pieceAt(position)
             synchronized(wanted) {
-                val want = torrent.previewPieces[pieceAt(position)] ?: return
+                val want = torrent.previewPieces[piece] ?: return
+                val wasFirst = want.priority == Priority.TOP_PRIORITY
+                val priority = when {
+                    !isUrgent -> Priority.LOW
+                    hasPieces(if (wasFirst) Priority.TOP_PRIORITY else Priority.DEFAULT) -> Priority.TOP_PRIORITY
+                    else -> Priority.DEFAULT
+                }
+                if (priority == want.priority) return
+                want.priority = priority
+                if (wasFirst) dropDeadline(piece)
+                if (applyPriorities(torrent, handle, numPieces) && priority == Priority.TOP_PRIORITY) handle.setPieceDeadline(piece, 0)
+            }
+        }
+
+        fun forget(position: Long) {
+            val piece = pieceAt(position)
+            synchronized(wanted) {
+                val want = torrent.previewPieces[piece] ?: return
                 if (--want.count > 0) return
-                torrent.previewPieces.remove(pieceAt(position))
+                torrent.previewPieces.remove(piece)
+                if (want.priority == Priority.TOP_PRIORITY) dropDeadline(piece)
             }
             applyPriorities(torrent, handle, numPieces)
         }
 
-        private fun hasSpareTime(): Boolean = handle.isValid && wanted.filterKeys { it.torrent === torrent }.values
-            .all { ranges -> ranges.all { (range, _) -> range.all { it >= numPieces || handle.havePiece(it) } } }
+        /** Not if the player itself has come to this piece: the deadline is its own by now. */
+        private fun dropDeadline(piece: Int) {
+            val isPlayers = streams().any { ranges -> ranges.any { (range, priority) -> priority != Priority.LOW && piece in range } }
+            if (!isPlayers && handle.isValid && !handle.havePiece(piece)) handle.resetPieceDeadline(piece)
+        }
+
+        private fun streams() = wanted.filterKeys { it.torrent === torrent }.values
+
+        /** Whether the player has all it wants with this priority or a higher one. */
+        private fun hasPieces(from: Priority): Boolean = handle.isValid && streams().all { ranges ->
+            ranges.all { (range, priority) -> priority.swig() < from.swig() || range.all { it >= numPieces || handle.havePiece(it) } }
+        }
     }
 
     /** Null if the torrent is not open. */
@@ -505,9 +543,10 @@ object TorrentEngine {
                 val prio = want.priority
                 if (p < numPieces && prio.swig() > priorities[p].swig()) priorities[p] = prio
             }
+            if (!handle.isValid) return false
+            // Under the lock: an older list applied after a newer one would leave the player without its pieces
+            handle.prioritizePieces(priorities)
         }
-        if (!handle.isValid) return false
-        handle.prioritizePieces(priorities)
         return true
     }
 

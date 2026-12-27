@@ -197,8 +197,9 @@ the progress bar. The playing video is not touched until the seek is finished.
     DASH. For fragmented MP4 `FragmentKeyframes` reads the table of the segment (`logic/Mp4Fragments`) and downloads only the needed keyframe;
     a TS segment is read until its first keyframe. If the server answers 401, 403, 410 or 429, nothing more is asked for.
   - `FilePreviewSource`: MP4, MKV and others with an index, by Media3's extractors. A server without ranges and TorrServer are refused.
-  - `TorrentPreviewSource`: reads the file without a `FileStream`, which would move the download window. A missing piece is asked for with a
-    priority below what the player reads now; in advance only when everything the player wants is downloaded.
+  - `TorrentPreviewSource`: reads the file without a `FileStream`, which would move the download window. Missing pieces are asked for one at a
+    time, the one with the target first. While the player has all that is close ahead of it such a piece goes first, otherwise after the
+    player's pieces; in advance only when everything the player wants is downloaded.
 - No previews (only times): protected video, SmoothStreaming, files without an index. No strip at all for live streams.
 
 Option `seek_confirm`, off by default: with the remote ←/→ only choose the moment, OK goes there, Back cancels, 15 s without an answer too.

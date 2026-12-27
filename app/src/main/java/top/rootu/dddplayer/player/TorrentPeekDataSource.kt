@@ -19,32 +19,53 @@ class TorrentPreviewSource(uri: Uri, private val isUrgent: () -> Boolean) : Prev
 
     override fun read(positionMs: Long, isNeeded: () -> Boolean): Keyframe? {
         val deadline = SystemClock.elapsedRealtime() + MAX_WAIT_MS
-        while (true) {
-            try {
-                return source.read(positionMs, isNeeded)
-            } catch (e: TorrentPieceMissingException) {
-                await(e, deadline, isNeeded)
+        val alone = SystemClock.elapsedRealtime() + ALONE_MS
+        // Held until the frame is read: a piece comes block by block, and between them another frame would take its turn
+        var asked: TorrentPieceMissingException? = null
+        try {
+            while (true) {
+                try {
+                    return source.read(positionMs, isNeeded)
+                } catch (missing: TorrentPieceMissingException) {
+                    val old = asked
+                    if (old == null || old.file.pieceAt(old.position) != missing.file.pieceAt(missing.position)) {
+                        ask(missing, old, alone, deadline, isNeeded)
+                        asked = missing
+                        old?.let { it.file.forget(it.position) }
+                    }
+                    while (missing.file.readyBytes(missing.position) <= 0) {
+                        missing.file.hurry(missing.position, isUrgent())
+                        waitMore(deadline, isNeeded)
+                    }
+                }
             }
+        } finally {
+            asked?.let { it.file.forget(it.position) }
         }
     }
 
-    private fun await(missing: TorrentPieceMissingException, deadline: Long, isNeeded: () -> Boolean) {
-        if (!missing.file.want(missing.position, isUrgent())) throw PreviewNotNeededException()
-        try {
-            while (missing.file.readyBytes(missing.position) <= 0) {
-                // Peers may have nothing here: the frame can be asked for again later
-                if (!isNeeded() || SystemClock.elapsedRealtime() > deadline) throw PreviewNotNeededException()
-                Thread.sleep(POLL_MS)
-            }
-        } finally {
-            missing.file.forget(missing.position)
+    /** The first frame matters most: another piece at the same time would take half of the speed. */
+    private fun ask(missing: TorrentPieceMissingException, old: TorrentPieceMissingException?, alone: Long, deadline: Long, isNeeded: () -> Boolean) {
+        while (true) {
+            val isAsked = missing.file.want(missing.position, isUrgent(), SystemClock.elapsedRealtime() < alone, old?.position)
+            if (isAsked == true) return
+            if (isAsked == false) throw PreviewNotNeededException()
+            waitMore(deadline, isNeeded)
         }
+    }
+
+    /** Peers may have nothing here: the frame can be asked for again later. */
+    private fun waitMore(deadline: Long, isNeeded: () -> Boolean) {
+        if (!isNeeded() || SystemClock.elapsedRealtime() > deadline) throw PreviewNotNeededException()
+        Thread.sleep(POLL_MS)
     }
 
     override fun release() = source.release()
 
     private companion object {
         const val POLL_MS = 60L
+        // Then the piece before it is probably one that nobody has
+        const val ALONE_MS = 8_000L
         const val MAX_WAIT_MS = 30_000L
     }
 }

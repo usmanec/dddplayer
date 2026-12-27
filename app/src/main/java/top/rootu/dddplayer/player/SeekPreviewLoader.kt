@@ -20,9 +20,9 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 
 /**
- * Film strip around the seek target: frames are at their number * [intervalMs]. [target] is a whole number when the strip
- * stands, and anything in between while it moves; [zoom] is how many frames one tile stands for then. A frame that is not loaded yet is null; [isRepeated] means that
- * its picture belongs to a neighbour: the video has no keyframe of its own there.
+ * Film strip around the seek target: frames are at their number * [intervalMs]. [target] is the frame in the middle, [zoom] is
+ * how many frames one tile stands for while the user is seeking fast. A frame that is not loaded yet is null; [isRepeated] means
+ * that its picture belongs to a neighbour: the video has no keyframe of its own there.
  */
 class SeekPreview(
     val target: Float, val zoom: Float, val last: Int, val intervalMs: Long, val frame: (Int) -> Bitmap?, val isRepeated: (Int) -> Boolean
@@ -318,9 +318,8 @@ class SeekPreviewLoader(private val onPreview: (SeekPreview) -> Unit) {
     private fun publish() {
         val request = shown ?: return
         val video = video ?: return
-        val target = if (isMoving) (request.positionMs.toFloat() / request.intervalMs).coerceAtMost(request.last.toFloat())
-        else request.center.toFloat()
-        onPreview(SeekPreview(target, SeekPreviewLogic.zoom(pace), request.last, request.intervalMs, video::frame, video::isRepeated))
+        // Always a whole tile: between them the strip would step back when it stops
+        onPreview(SeekPreview(request.center.toFloat(), SeekPreviewLogic.zoom(pace), request.last, request.intervalMs, video::frame, video::isRepeated))
     }
 
     private fun executor(name: String, threads: Int) = ThreadPoolExecutor(

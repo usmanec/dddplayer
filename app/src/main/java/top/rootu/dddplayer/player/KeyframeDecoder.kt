@@ -24,6 +24,8 @@ class KeyframeDecoder {
 
     private var codec: MediaCodec? = null
     private var format: Format? = null
+    // The next frame needs a new decoder
+    private var isTired = false
     private var type = ""
 
     // Decoders of the current type that have not failed yet, software ones first
@@ -81,7 +83,8 @@ class KeyframeDecoder {
         var queued = false
         var ended = false
         val info = MediaCodec.BufferInfo()
-        val deadline = SystemClock.elapsedRealtime() + TIMEOUT_MS
+        val started = SystemClock.elapsedRealtime()
+        val deadline = started + TIMEOUT_MS
         while (result == null) {
             if (SystemClock.elapsedRealtime() > deadline) throw IllegalStateException("Decoder is silent")
             if (!queued) {
@@ -115,6 +118,8 @@ class KeyframeDecoder {
             }
             if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
         }
+        // On Amlogic (2026-12-28) the frame after such a slow one never came, and a stuck decoder takes 2 s to replace
+        isTired = isHardware && SystemClock.elapsedRealtime() - started > TIRED_MS
         // Old decoders give nothing after the end of a stream, not even after a flush
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) codec.flush() else releaseCodec()
         return result
@@ -123,7 +128,7 @@ class KeyframeDecoder {
     private fun codecFor(name: String, format: Format): MediaCodec {
         val old = this.format
         codec?.let {
-            if (old != null && old.sampleMimeType == format.sampleMimeType && old.initializationDataEquals(format)) return it
+            if (!isTired && old != null && old.sampleMimeType == format.sampleMimeType && old.initializationDataEquals(format)) return it
         }
         releaseCodec()
         val mediaFormat = MediaFormatUtil.createMediaFormatFromFormat(format).apply {
@@ -158,6 +163,7 @@ class KeyframeDecoder {
         val old = codec ?: return
         codec = null
         format = null
+        isTired = false
         try {
             old.release()
         } catch (e: Exception) {
@@ -221,6 +227,8 @@ class KeyframeDecoder {
         const val WAIT_US = 5_000L
         // Long enough for a new decoder on a slow box, but a stuck one is started again soon
         const val TIMEOUT_MS = 800L
+        // Usually 0.1-0.3 s
+        const val TIRED_MS = 450L
         const val MAX_INPUT_BYTES = 4 * 1024 * 1024
     }
 }

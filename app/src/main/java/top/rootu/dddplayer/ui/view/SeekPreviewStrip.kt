@@ -6,15 +6,14 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
-import android.os.SystemClock
 import android.util.AttributeSet
 import android.util.SparseArray
 import android.util.TypedValue
 import android.view.View
 import top.rootu.dddplayer.logic.SeekPreviewLogic
+import top.rootu.dddplayer.logic.SmoothValue
 import top.rootu.dddplayer.player.SeekPreview
 import kotlin.math.abs
-import kotlin.math.exp
 import kotlin.math.log2
 import kotlin.math.pow
 
@@ -52,11 +51,11 @@ class SeekPreviewStrip @JvmOverloads constructor(
     // Of the last frame seen: the tiles keep their shape while new frames are loading
     private var aspect = 16f / 9
     // Frame number in the middle of the screen, on its way to the target
-    private var position = 0f
+    private val position = SmoothValue(SLIDE_MS, 0.003f)
     // Binary logarithm of how many frames one tile stands for
-    private var zoomLog = 0f
+    private val zoomLog = SmoothValue(ZOOM_MS, 0.005f)
     // From a thin line of times (0) to the full height (1): it opens when there is a frame to show
-    private var opening = 0f
+    private val opening = SmoothValue(OPEN_MS, 0.005f)
     private var lastDrawAt = 0L
     // When each frame was first drawn, 0 if it was there from the start
     private val shownAt = SparseArray<Long>()
@@ -74,9 +73,9 @@ class SeekPreviewStrip @JvmOverloads constructor(
             shownAt.clear()
         } else if (old == null || old.intervalMs != value.intervalMs) {
             // The strip opens in its place, with the loaded frames already on it
-            position = value.target
-            zoomLog = 0f
-            opening = if (hasFrames(value)) 1f else 0f
+            position.jumpTo(value.target)
+            zoomLog.jumpTo(0f)
+            opening.jumpTo(if (hasFrames(value)) 1f else 0f)
             lastDrawAt = 0L
             shownAt.clear()
             for (i in value.target.toInt() - DRAWN_SIDE..value.target.toInt() + DRAWN_SIDE) if (value.frame(i) != null) shownAt.put(i, 0L)
@@ -87,8 +86,12 @@ class SeekPreviewStrip @JvmOverloads constructor(
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val preview = preview ?: return
-        val now = SystemClock.uptimeMillis()
+        // The time of the screen's frame, not of this call: the steps are even then
+        val now = drawingTime
         var animating = move(preview, now)
+        val position = position.value
+        val zoomLog = zoomLog.value
+        val opening = opening.value
 
         // At zoom 1 every frame has its tile; on the way to 2 every other one is squeezed out between its neighbours, and so on.
         // The tiles that stay keep their pictures, so it looks like zooming a time line
@@ -162,21 +165,13 @@ class SeekPreviewStrip @JvmOverloads constructor(
     private fun move(preview: SeekPreview, now: Long): Boolean {
         val passedMs = if (lastDrawAt == 0L) 16L else (now - lastDrawAt).coerceIn(1L, 50L)
         lastDrawAt = now
-        val goalLog = log2(preview.zoom)
-        zoomLog += (goalLog - zoomLog) * (1f - exp(-passedMs / ZOOM_MS))
-        if (abs(goalLog - zoomLog) < 0.01f) zoomLog = goalLog
-
-        val goalOpening = if (hasFrames(preview)) 1f else 0f
-        opening += (goalOpening - opening) * (1f - exp(-passedMs / ZOOM_MS))
-        if (abs(goalOpening - opening) < 0.01f) opening = goalOpening
-
+        val isZooming = zoomLog.moveTo(log2(preview.zoom), passedMs)
+        val isOpening = opening.moveTo(if (hasFrames(preview)) 1f else 0f, passedMs)
         // A long jump starts closer: flying over minutes of video only tires the eyes
-        val reach = MAX_SLIDE * 2f.pow(zoomLog)
-        position = position.coerceIn(preview.target - reach, preview.target + reach)
-        position += (preview.target - position) * (1f - exp(-passedMs / SLIDE_MS))
-        if (abs(preview.target - position) < 0.005f) position = preview.target
+        position.keepWithin(preview.target, DRAWN_SIDE * 2f.pow(zoomLog.value))
+        val isSliding = position.moveTo(preview.target, passedMs)
 
-        val isMoving = zoomLog != goalLog || opening != goalOpening || position != preview.target
+        val isMoving = isZooming || isOpening || isSliding
         if (!isMoving) lastDrawAt = 0L
         return isMoving
     }
@@ -210,9 +205,9 @@ class SeekPreviewStrip @JvmOverloads constructor(
         const val THIN_HEIGHT_DP = 16
         // Tiles on each side that may be on the screen, also while it slides
         const val DRAWN_SIDE = 5
-        const val MAX_SLIDE = 2.5f
-        const val SLIDE_MS = 70f
-        const val ZOOM_MS = 150f
+        const val SLIDE_MS = 170f
+        const val ZOOM_MS = 400f
+        const val OPEN_MS = 250f
         const val MAX_ZOOM_LOG = 5f
         const val ZOOMED_OUT_SHRINK = 0.2f
         const val FADE_MS = 180f
