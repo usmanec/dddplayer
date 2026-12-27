@@ -73,6 +73,10 @@ class SettingsRepository private constructor(context: Context) {
         const val TRACK_DEFAULT = ""
         const val TRACK_DEVICE = "device"
         const val LANG_SYSTEM_DEFAULT = "system"
+        /** Looks of the seek preview, see SeekPreviewStrip */
+        const val PREVIEW_SINGLE = 0
+        const val PREVIEW_SIDES = 1
+        const val PREVIEW_STRIP = 2
         const val RESUME_ASK = 0
         const val RESUME_ALWAYS = 1
         const val RESUME_NEVER = 2
@@ -744,6 +748,9 @@ class SettingsRepository private constructor(context: Context) {
     // Film strip of frames around the seek target. Off by default: opens a second connection and decodes next to the playing video
     fun isSeekPreviewEnabled(): Boolean = prefs.getBoolean("seek_preview", false)
     fun setSeekPreviewEnabled(enabled: Boolean) = prefs.edit { putBoolean("seek_preview", enabled) }
+
+    fun getPreviewStyle(): Int = prefs.getInt("seek_preview_style", PREVIEW_SINGLE).takeIf { it in PREVIEW_SINGLE..PREVIEW_STRIP } ?: PREVIEW_SINGLE
+    fun setPreviewStyle(style: Int) = prefs.edit { putInt("seek_preview_style", style) }
 
     // Both work only together with seek_preview. Without them online video gives only the frames the player has loaded for itself
     fun isOnlinePreviewEnabled(): Boolean = prefs.getBoolean("seek_preview_online", false)

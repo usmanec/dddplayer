@@ -526,9 +526,9 @@ private class SeekPreviewVideo(private val request: SeekPreviewLoader.Request) {
 
     private companion object {
         const val TAG = "SeekPreview"
-        // 115 KB each, SeekPreviewLogic.MAX_FRAMES of them at most
-        const val WIDTH = 320
-        const val HEIGHT = 180
+        // 180 KB each, SeekPreviewLogic.MAX_FRAMES of them at most
+        const val WIDTH = 400
+        const val HEIGHT = 225
         const val MAX_FAILURES_IN_ROW = 3
         const val HEAVY_FRAME_BYTES = 300 * 1024
         // One in 40 seconds with the usual step of 5; a power of two, like the frames of a zoomed out strip

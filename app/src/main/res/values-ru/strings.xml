@@ -243,7 +243,12 @@
     <string name="pref_seek_step">Шаг перемотки</string>
     <string name="pref_seek_step_desc">Насколько сдвигает одно нажатие ←/→; при удержании шаг растет</string>
     <string name="pref_seek_preview">Превью при перемотке</string>
-    <string name="pref_seek_preview_desc">Показывает ленту кадров вокруг места, куда вы перематываете. Для видео из сети берутся кадры из того, что уже загружено, без лишнего трафика. Для эфира и защищенного видео превью нет</string>
+    <string name="pref_seek_preview_desc">Показывает кадры того места, куда вы перематываете. Для видео из сети берутся кадры из того, что уже загружено, без лишнего трафика. Для эфира и защищенного видео превью нет</string>
+    <string name="pref_preview_style">Вид превью</string>
+    <string name="pref_preview_style_desc">Один кадр и три кадра стоят на месте, лента движется</string>
+    <string name="preview_style_single">Один кадр</string>
+    <string name="preview_style_sides">Три кадра</string>
+    <string name="preview_style_strip">Лента</string>
     <string name="pref_online_preview">Превью для онлайн-просмотра</string>
     <string name="pref_online_preview_desc">Отдельно загружает кадры всего видео из сети. Если выключено, превью есть только у просмотренного и у того, что в буфере. Тратит дополнительный трафик и может тормозить слабые устройства</string>
     <string name="pref_alloha_preview">Превью для Alloha (экспериментально)</string>

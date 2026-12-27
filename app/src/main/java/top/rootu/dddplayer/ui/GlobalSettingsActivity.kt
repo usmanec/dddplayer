@@ -167,8 +167,12 @@ class GlobalSettingsActivity : AppCompatActivity() {
     private lateinit var textSeekStepValue: TextView
     private lateinit var itemSeekPreview: LinearLayout
     private lateinit var switchSeekPreview: SwitchCompat
+    private lateinit var itemPreviewStyle: LinearLayout
+    private lateinit var textPreviewStyleValue: TextView
     private lateinit var itemOnlinePreview: LinearLayout
     private lateinit var switchOnlinePreview: SwitchCompat
+    // In the order of SettingsRepository.PREVIEW_*
+    private val previewStyles = listOf(R.string.preview_style_single, R.string.preview_style_sides, R.string.preview_style_strip)
     private lateinit var itemAllohaPreview: LinearLayout
     private lateinit var switchAllohaPreview: SwitchCompat
     private lateinit var itemSeekConfirm: LinearLayout
@@ -529,6 +533,8 @@ class GlobalSettingsActivity : AppCompatActivity() {
         textSeekStepValue = findViewById(R.id.text_seek_step_value)
         itemSeekPreview = findViewById(R.id.item_seek_preview)
         switchSeekPreview = findViewById(R.id.switch_seek_preview)
+        itemPreviewStyle = findViewById(R.id.item_preview_style)
+        textPreviewStyleValue = findViewById(R.id.text_preview_style_value)
         itemOnlinePreview = findViewById(R.id.item_online_preview)
         switchOnlinePreview = findViewById(R.id.switch_online_preview)
         itemAllohaPreview = findViewById(R.id.item_alloha_preview)
@@ -870,6 +876,11 @@ class GlobalSettingsActivity : AppCompatActivity() {
         itemSeekPreview.setOnClickListener {
             settingsViewModel.toggleSeekPreview(!switchSeekPreview.isChecked)
         }
+        itemPreviewStyle.setOnClickListener {
+            showSingleChoiceDialog(getString(R.string.pref_preview_style), previewStyles.map(::getString), settingsViewModel.previewStyle.value ?: 0) {
+                settingsViewModel.setPreviewStyle(it)
+            }
+        }
         itemOnlinePreview.setOnClickListener {
             settingsViewModel.toggleOnlinePreview(!switchOnlinePreview.isChecked)
         }
@@ -1170,8 +1181,12 @@ class GlobalSettingsActivity : AppCompatActivity() {
         settingsViewModel.isSeekPreviewEnabled.observe(this) { enabled ->
             switchSeekPreview.isChecked = enabled
             // They only add to it
+            itemPreviewStyle.isVisible = enabled
             itemOnlinePreview.isVisible = enabled
             itemAllohaPreview.isVisible = enabled
+        }
+        settingsViewModel.previewStyle.observe(this) { style ->
+            textPreviewStyleValue.setText(previewStyles[style])
         }
         settingsViewModel.isOnlinePreviewEnabled.observe(this) { enabled ->
             switchOnlinePreview.isChecked = enabled

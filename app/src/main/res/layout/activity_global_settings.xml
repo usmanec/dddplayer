@@ -1495,6 +1495,29 @@
                         android:focusable="false" />
                 </LinearLayout>
 
+                <!-- Вид превью -->
+                <LinearLayout
+                    android:id="@+id/item_preview_style"
+                    style="@style/SettingsItemContainer">
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:duplicateParentState="true"
+                        android:orientation="vertical">
+                        <TextView
+                            style="@style/SettingsItemTitle"
+                            android:text="@string/pref_preview_style" />
+                        <TextView
+                            style="@style/SettingsItemDesc"
+                            android:text="@string/pref_preview_style_desc" />
+                    </LinearLayout>
+                    <TextView
+                        android:id="@+id/text_preview_style_value"
+                        style="@style/SettingsItemValue"
+                        tools:text="Single frame" />
+                </LinearLayout>
+
                 <!-- Превью для видео из сети -->
                 <LinearLayout
                     android:id="@+id/item_online_preview"

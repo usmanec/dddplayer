@@ -226,7 +226,12 @@
     <string name="pref_seek_step">Крок перамоткі</string>
     <string name="pref_seek_step_desc">На колькі зрушвае адно націсканне ←/→; пры ўтрыманні крок расце</string>
     <string name="pref_seek_preview">Прэв’ю пры перамотцы</string>
-    <string name="pref_seek_preview_desc">Паказвае стужку кадраў вакол месца, куды вы перамотваеце. Для відэа з сеткі бяруцца кадры з таго, што ўжо загружана, без лішняга трафіку. Для эфіру і абароненага відэа прэв’ю няма</string>
+    <string name="pref_seek_preview_desc">Паказвае кадры таго месца, куды вы перамотваеце. Для відэа з сеткі бяруцца кадры з таго, што ўжо загружана, без лішняга трафіку. Для эфіру і абароненага відэа прэв’ю няма</string>
+    <string name="pref_preview_style">Выгляд прэв’ю</string>
+    <string name="pref_preview_style_desc">Адзін кадр і тры кадры стаяць на месцы, стужка рухаецца</string>
+    <string name="preview_style_single">Адзін кадр</string>
+    <string name="preview_style_sides">Тры кадры</string>
+    <string name="preview_style_strip">Стужка</string>
     <string name="pref_online_preview">Прэв’ю для анлайн-прагляду</string>
     <string name="pref_online_preview_desc">Асобна загружае кадры ўсяго відэа з сеткі. Калі выключана, прэв’ю ёсць толькі ў прагледжанага і ў таго, што ў буферы. Траціць дадатковы трафік і можа тармазіць слабыя прылады</string>
     <string name="pref_alloha_preview">Прэв’ю для Alloha (эксперыментальна)</string>

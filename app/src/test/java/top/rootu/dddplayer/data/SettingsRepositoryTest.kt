@@ -285,6 +285,7 @@ class SettingsRepositoryTest {
         // Also for those who have turned previews on before these two appeared
         assertFalse(repo.isOnlinePreviewEnabled())
         assertFalse(repo.isAllohaPreviewEnabled())
+        assertEquals(SettingsRepository.PREVIEW_SINGLE, repo.getPreviewStyle())
     }
 
     @Test

@@ -250,7 +250,12 @@
     <string name="pref_seek_step">Seek step</string>
     <string name="pref_seek_step_desc">How far one LEFT/RIGHT press moves; holding the button speeds it up</string>
     <string name="pref_seek_preview">Preview while seeking</string>
-    <string name="pref_seek_preview_desc">Shows a film strip of frames around the moment you seek to. Online video gives frames of what is already loaded, without extra traffic. No previews for live streams and protected video</string>
+    <string name="pref_seek_preview_desc">Shows frames around the moment you seek to. Online video gives frames of what is already loaded, without extra traffic. No previews for live streams and protected video</string>
+    <string name="pref_preview_style">Preview look</string>
+    <string name="pref_preview_style_desc">A single frame and three frames stay in place, the strip slides</string>
+    <string name="preview_style_single">Single frame</string>
+    <string name="preview_style_sides">Three frames</string>
+    <string name="preview_style_strip">Sliding strip</string>
     <string name="pref_online_preview">Previews for online video</string>
     <string name="pref_online_preview_desc">Loads frames of the whole online video separately. If off, only what you have watched and what is in the buffer has previews. Uses extra traffic and may slow down weak devices</string>
     <string name="pref_alloha_preview">Previews for Alloha (experimental)</string>

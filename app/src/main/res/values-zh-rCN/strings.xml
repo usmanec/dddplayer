@@ -233,7 +233,12 @@
     <string name="pref_seek_step">快进步长</string>
     <string name="pref_seek_step_desc">一次 ←/→ 按键移动的距离；按住时步长增加</string>
     <string name="pref_seek_preview">快进时显示预览</string>
-    <string name="pref_seek_preview_desc">以胶片条形式显示快进目标位置前后的画面。在线视频使用已加载内容中的画面，不消耗额外流量。直播和受保护的视频没有预览</string>
+    <string name="pref_seek_preview_desc">显示快进目标位置的画面。在线视频使用已加载内容中的画面，不消耗额外流量。直播和受保护的视频没有预览</string>
+    <string name="pref_preview_style">预览样式</string>
+    <string name="pref_preview_style_desc">单帧和三帧固定不动，胶片条会滑动</string>
+    <string name="preview_style_single">单帧</string>
+    <string name="preview_style_sides">三帧</string>
+    <string name="preview_style_strip">胶片条</string>
     <string name="pref_online_preview">在线视频预览</string>
     <string name="pref_online_preview_desc">单独加载整个在线视频的画面。关闭时，只有已观看和已缓冲的部分有预览。会消耗额外流量，性能较弱的设备可能变卡</string>
     <string name="pref_alloha_preview">Alloha 预览（实验性）</string>

@@ -10,6 +10,8 @@ import android.util.AttributeSet
 import android.util.SparseArray
 import android.util.TypedValue
 import android.view.View
+import top.rootu.dddplayer.data.SettingsRepository
+import top.rootu.dddplayer.logic.HeldPicture
 import top.rootu.dddplayer.logic.SeekPreviewLogic
 import top.rootu.dddplayer.logic.SmoothValue
 import top.rootu.dddplayer.player.SeekPreview
@@ -18,10 +20,10 @@ import kotlin.math.log2
 import kotlin.math.pow
 
 /**
- * Film strip across the screen: the frame at the seek target is bigger, in the middle, with the time above it.
- * It slides to a new target, zooms out while the user is seeking fast and back in when they slow down, and frames fade in
- * when they are loaded. Where there is no frame, only a small time is shown, and without a single one the strip is a thin line
- * of times. Drawn at the bottom of the view.
+ * Frames around the seek target, in one of three looks ([style]): a single frame, a frame with two small neighbours, both of
+ * them still, or a film strip across the screen. The strip slides to a new target and zooms out while the user is seeking fast;
+ * its middle frame is bigger, frames fade in when they are loaded, where there is no frame only a small time is shown.
+ * Drawn at the bottom of the view.
  */
 class SeekPreviewStrip @JvmOverloads constructor(
     context: Context,
@@ -44,6 +46,12 @@ class SeekPreviewStrip @JvmOverloads constructor(
         textSize = sp(11f)
         textAlign = Paint.Align.CENTER
     }
+    private val bigTimePaint = Paint(textPaint).apply { textSize = sp(28f) }
+    private val detailsPaint = Paint(textPaint).apply {
+        color = Color.argb(200, 255, 255, 255)
+        textSize = sp(14f)
+        isFakeBoldText = false
+    }
     private val tile = RectF()
     private val picture = RectF()
 
@@ -60,17 +68,26 @@ class SeekPreviewStrip @JvmOverloads constructor(
     // When each frame was first drawn, 0 if it was there from the start
     private val shownAt = SparseArray<Long>()
 
-    var label: String = ""
-        set(value) {
-            field = value
-            invalidate()
-        }
+    private val held = HeldPicture()
+
+    /** One of [SettingsRepository].PREVIEW_* */
+    var style = SettingsRepository.PREVIEW_SINGLE
+
+    private var time = ""
+    private var details = ""
+
+    fun setLabel(time: String, details: String) {
+        this.time = time
+        this.details = details
+        invalidate()
+    }
 
     fun setPreview(value: SeekPreview?) {
         val old = preview
         preview = value
         if (value == null) {
             shownAt.clear()
+            held.clear()
         } else if (old == null || old.intervalMs != value.intervalMs) {
             // The strip opens in its place, with the loaded frames already on it
             position.jumpTo(value.target)
@@ -88,6 +105,46 @@ class SeekPreviewStrip @JvmOverloads constructor(
         val preview = preview ?: return
         // The time of the screen's frame, not of this call: the steps are even then
         val now = drawingTime
+        if (style == SettingsRepository.PREVIEW_STRIP) drawStrip(canvas, preview, now) else drawStill(canvas, preview, now)
+    }
+
+    /** Nothing moves: the frame of the target changes in its place, with the neighbours at its sides if they are wanted. */
+    private fun drawStill(canvas: Canvas, preview: SeekPreview, now: Long) {
+        val target = preview.target.toInt()
+        val stride = SeekPreviewLogic.stride(preview.zoom)
+        val isWaiting = held.update(target, stride, now) { preview.frame(it) != null }
+
+        val detailsY = height - GAP_DP * density - detailsPaint.descent()
+        val timeY = detailsY + detailsPaint.ascent() - 2 * density - bigTimePaint.descent()
+        val bottom = timeY + bigTimePaint.ascent() - 2 * density
+        val withSides = style == SettingsRepository.PREVIEW_SIDES
+        val frame = preview.frame(held.number)
+        if (frame != null) {
+            aspect = (frame.width.toFloat() / frame.height).coerceIn(1f, 2.4f)
+            val frameWidth = (if (withSides) SIDES_CENTER_DP else SINGLE_DP) * density
+            val frameHeight = frameWidth / WIDEST_USUAL
+            canvas.drawRect(0f, bottom - frameHeight - 2 * GAP_DP * density, width.toFloat(), height.toFloat(), backgroundPaint)
+            drawStillFrame(canvas, frame, width / 2f, bottom - frameHeight / 2, frameWidth, frameHeight, if (held.isDim) DIM_ALPHA else 255)
+            if (withSides && !held.isDim) for (side in intArrayOf(-1, 1)) {
+                val neighbour = preview.frame(held.number + side * stride) ?: continue
+                val sideWidth = SIDE_DP * density
+                val x = width / 2f + side * (frameWidth / 2 + SIDE_GAP_DP * density + sideWidth / 2)
+                drawStillFrame(canvas, neighbour, x, bottom - frameHeight / 2, sideWidth, sideWidth / WIDEST_USUAL, SIDE_ALPHA)
+            }
+        }
+        canvas.drawText(time, width / 2f, timeY, bigTimePaint)
+        canvas.drawText(details, width / 2f, detailsY, detailsPaint)
+        if (isWaiting) postInvalidateOnAnimation()
+    }
+
+    private fun drawStillFrame(canvas: Canvas, frame: Bitmap, x: Float, y: Float, maxWidth: Float, maxHeight: Float, alpha: Int) {
+        val scale = minOf(maxWidth / frame.width, maxHeight / frame.height)
+        picture.set(x - frame.width * scale / 2, y - frame.height * scale / 2, x + frame.width * scale / 2, y + frame.height * scale / 2)
+        framePaint.alpha = alpha
+        canvas.drawBitmap(frame, null, picture, framePaint)
+    }
+
+    private fun drawStrip(canvas: Canvas, preview: SeekPreview, now: Long) {
         var animating = move(preview, now)
         val position = position.value
         val zoomLog = zoomLog.value
@@ -104,8 +161,7 @@ class SeekPreviewStrip @JvmOverloads constructor(
         (first..last).firstNotNullOfOrNull { preview.frame(it * stride) }
             ?.let { aspect = (it.width.toFloat() / it.height).coerceIn(1f, 2.4f) }
 
-        val scale = 1f - ZOOMED_OUT_SHRINK * (zoomLog / MAX_ZOOM_LOG).coerceIn(0f, 1f)
-        val centerWidth = CENTER_WIDTH_DP * density * scale
+        val centerWidth = CENTER_WIDTH_DP * density
         val sideWidth = centerWidth * SIDE_SCALE
         val gap = GAP_DP * density
         val fullHeight = CENTER_WIDTH_DP * density / aspect
@@ -127,7 +183,7 @@ class SeekPreviewStrip @JvmOverloads constructor(
             tile.set(x - halfWidth, centerY - tileWidth / aspect / 2, x + halfWidth, centerY + tileWidth / aspect / 2)
             if (drawTile(canvas, preview, number, tileWidth, now)) animating = true
         }
-        canvas.drawText(label, width / 2f, centerY - stripHeight / 2 - gap - textPaint.descent() - 2 * density, textPaint)
+        canvas.drawText("$time  $details", width / 2f, centerY - stripHeight / 2 - gap - textPaint.descent() - 2 * density, textPaint)
         if (animating) postInvalidateOnAnimation()
     }
 
@@ -200,16 +256,24 @@ class SeekPreviewStrip @JvmOverloads constructor(
 
     private companion object {
         const val CENTER_WIDTH_DP = 192
-        const val SIDE_SCALE = 0.8f
+        const val SIDE_SCALE = 0.64f
         const val GAP_DP = 4
+
+        // The still ones
+        const val SINGLE_DP = 288
+        const val SIDES_CENTER_DP = 240
+        const val SIDE_DP = 128
+        const val SIDE_GAP_DP = 12
+        const val SIDE_ALPHA = 140
+        const val DIM_ALPHA = 100
+        // The place for a frame does not change with its shape: the time below must not jump
+        const val WIDEST_USUAL = 16f / 9
         const val THIN_HEIGHT_DP = 16
         // Tiles on each side that may be on the screen, also while it slides
         const val DRAWN_SIDE = 5
         const val SLIDE_MS = 170f
         const val ZOOM_MS = 400f
         const val OPEN_MS = 250f
-        const val MAX_ZOOM_LOG = 5f
-        const val ZOOMED_OUT_SHRINK = 0.2f
         const val FADE_MS = 180f
         const val REPEATED_ALPHA = 60
     }

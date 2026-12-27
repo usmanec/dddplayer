@@ -461,8 +461,9 @@ class PlayerUiController(private val rootView: View) {
             seekProgressPanel.isVisible = false
         }
         seekHintText.isVisible = needsConfirm
-        seekPreview.label = "${seekTargetText.text}  (${seekDeltaText.text})" +
-            if (needsConfirm) "   ${seekHintText.text}" else ""
+        seekPreview.setLabel(
+            seekTargetText.text.toString(), "(${seekDeltaText.text})" + if (needsConfirm) "   ${seekHintText.text}" else ""
+        )
         // The strip stands right above the progress bar, whichever of the two is on the screen
         val barHeight = if (controlsView.isVisible) (controlsView.parent as View).height - controlsView.top
         else (SEEK_PROGRESS_HEIGHT_DP * rootView.resources.displayMetrics.density).toInt()
@@ -471,6 +472,7 @@ class PlayerUiController(private val rootView: View) {
     }
 
     fun setSeekPreview(preview: SeekPreview?) {
+        if (preview != null && !seekPreview.isVisible) seekPreview.style = SettingsRepository.getInstance(rootView.context.applicationContext).getPreviewStyle()
         seekPreview.setPreview(preview)
         seekPreview.isVisible = preview != null
         if (preview != null) seekOverlay.isVisible = false

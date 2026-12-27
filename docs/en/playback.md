@@ -171,6 +171,9 @@ Option `seek_preview`, off by default. `PlayerUiController.onSeekTarget` reports
 (remote, swipe, dragging the seek bar). `SeekPreviewLoader` collects small frames, `SeekPreviewStrip` draws them as a film strip above
 the progress bar. The playing video is not touched until the seek is finished.
 
+- Three looks (`seek_preview_style`): a single frame and a frame with two neighbours stay in place and change without moving, the film strip
+  slides. While a button is held a still frame changes 3 times a second at most; if the needed one is not there yet, the old one is dimmed for
+  0.4 s and then goes away (`HeldPicture`).
 - One tile is one seek step, at least 5 s. A tile shows the nearest keyframe; if that frame belongs to a neighbour (the video has no keyframe of
   its own there), the tile is dimmed. A frame that is not loaded is only a small time without a tile; without any frames
   the strip shrinks to a thin line.
