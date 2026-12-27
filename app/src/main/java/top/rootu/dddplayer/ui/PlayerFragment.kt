@@ -2553,7 +2553,7 @@ class PlayerFragment : Fragment(), OnSurfaceReadyListener {
 
     override fun onStop() {
         inputHandler.cancelPendingSeek()
-        viewModel.closeSeekPreview()
+        viewModel.restSeekPreview()
         viewModel.pauseDirectAudioRecovery()
         // Cancel delayed AFR resume when leaving the screen so playback does not start in background
         val pausedByAfr = afrPausedPlayback

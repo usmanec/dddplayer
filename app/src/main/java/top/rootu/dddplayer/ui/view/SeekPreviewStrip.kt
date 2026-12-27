@@ -21,7 +21,8 @@ import kotlin.math.pow
 /**
  * Film strip across the screen: the frame at the seek target is bigger, in the middle, with the time above it.
  * It slides to a new target, zooms out while the user is seeking fast and back in when they slow down, and frames fade in
- * when they are loaded. Drawn at the bottom of the view.
+ * when they are loaded. Where there is no frame, only a small time is shown, and without a single one the strip is a thin line
+ * of times. Drawn at the bottom of the view.
  */
 class SeekPreviewStrip @JvmOverloads constructor(
     context: Context,
@@ -40,8 +41,8 @@ class SeekPreviewStrip @JvmOverloads constructor(
         setShadowLayer(3 * density, 0f, 0f, Color.BLACK)
     }
     private val emptyTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(110, 255, 255, 255)
-        textSize = sp(13f)
+        color = Color.argb(90, 255, 255, 255)
+        textSize = sp(11f)
         textAlign = Paint.Align.CENTER
     }
     private val tile = RectF()
@@ -54,6 +55,8 @@ class SeekPreviewStrip @JvmOverloads constructor(
     private var position = 0f
     // Binary logarithm of how many frames one tile stands for
     private var zoomLog = 0f
+    // From a thin line of times (0) to the full height (1): it opens when there is a frame to show
+    private var opening = 0f
     private var lastDrawAt = 0L
     // When each frame was first drawn, 0 if it was there from the start
     private val shownAt = SparseArray<Long>()
@@ -73,6 +76,7 @@ class SeekPreviewStrip @JvmOverloads constructor(
             // The strip opens in its place, with the loaded frames already on it
             position = value.target
             zoomLog = 0f
+            opening = if (hasFrames(value)) 1f else 0f
             lastDrawAt = 0L
             shownAt.clear()
             for (i in value.target.toInt() - DRAWN_SIDE..value.target.toInt() + DRAWN_SIDE) if (value.frame(i) != null) shownAt.put(i, 0L)
@@ -102,9 +106,10 @@ class SeekPreviewStrip @JvmOverloads constructor(
         val sideWidth = centerWidth * SIDE_SCALE
         val gap = GAP_DP * density
         val fullHeight = CENTER_WIDTH_DP * density / aspect
-        val centerY = height - gap - fullHeight / 2
+        val stripHeight = THIN_HEIGHT_DP * density + (fullHeight - THIN_HEIGHT_DP * density) * opening
+        val centerY = height - gap - stripHeight / 2
 
-        canvas.drawRect(0f, centerY - fullHeight / 2 - gap, width.toFloat(), height.toFloat(), backgroundPaint)
+        canvas.drawRect(0f, centerY - stripHeight / 2 - gap, width.toFloat(), height.toFloat(), backgroundPaint)
         // From the edges to the middle: the big tile lies on top
         for (index in (first..last).sortedByDescending { abs(it * stride - position) }) {
             val number = index * stride
@@ -119,7 +124,7 @@ class SeekPreviewStrip @JvmOverloads constructor(
             tile.set(x - halfWidth, centerY - tileWidth / aspect / 2, x + halfWidth, centerY + tileWidth / aspect / 2)
             if (drawTile(canvas, preview, number, tileWidth, now)) animating = true
         }
-        canvas.drawText(label, width / 2f, centerY - fullHeight / 2 - gap - textPaint.descent() - 2 * density, textPaint)
+        canvas.drawText(label, width / 2f, centerY - stripHeight / 2 - gap - textPaint.descent() - 2 * density, textPaint)
         if (animating) postInvalidateOnAnimation()
     }
 
@@ -129,13 +134,11 @@ class SeekPreviewStrip @JvmOverloads constructor(
         val alpha = if (frame == null) 0f else fade(number, now)
         canvas.save()
         canvas.clipRect(tile)
-        if (alpha < 1f) {
-            canvas.drawRect(tile, emptyPaint)
-            drawTime(canvas, preview, number, frameWidth)
-        }
+        if (alpha < 1f) drawTime(canvas, preview, number, frameWidth)
         if (frame != null) {
             // The video has no picture of its own here: the same one again must not look like another moment
             val isRepeated = preview.isRepeated(number)
+            emptyPaint.alpha = (alpha * 255).toInt()
             if (isRepeated) canvas.drawRect(tile, emptyPaint)
             framePaint.alpha = (alpha * if (isRepeated) REPEATED_ALPHA else 255).toInt()
             drawFrame(canvas, frame, frameWidth)
@@ -150,6 +153,11 @@ class SeekPreviewStrip @JvmOverloads constructor(
         canvas.drawText(time(number * preview.intervalMs), tile.centerX(), tile.centerY() + emptyTextPaint.textSize / 3, emptyTextPaint)
     }
 
+    private fun hasFrames(preview: SeekPreview): Boolean {
+        val stride = SeekPreviewLogic.stride(preview.zoom)
+        return SeekPreviewLogic.window(preview.target.toInt(), preview.last, stride).any { preview.frame(it) != null }
+    }
+
     /** Moves the strip and its zoom a part of the way to where they should be: repeated presses only change the goal. */
     private fun move(preview: SeekPreview, now: Long): Boolean {
         val passedMs = if (lastDrawAt == 0L) 16L else (now - lastDrawAt).coerceIn(1L, 50L)
@@ -158,13 +166,17 @@ class SeekPreviewStrip @JvmOverloads constructor(
         zoomLog += (goalLog - zoomLog) * (1f - exp(-passedMs / ZOOM_MS))
         if (abs(goalLog - zoomLog) < 0.01f) zoomLog = goalLog
 
+        val goalOpening = if (hasFrames(preview)) 1f else 0f
+        opening += (goalOpening - opening) * (1f - exp(-passedMs / ZOOM_MS))
+        if (abs(goalOpening - opening) < 0.01f) opening = goalOpening
+
         // A long jump starts closer: flying over minutes of video only tires the eyes
         val reach = MAX_SLIDE * 2f.pow(zoomLog)
         position = position.coerceIn(preview.target - reach, preview.target + reach)
         position += (preview.target - position) * (1f - exp(-passedMs / SLIDE_MS))
         if (abs(preview.target - position) < 0.005f) position = preview.target
 
-        val isMoving = zoomLog != goalLog || position != preview.target
+        val isMoving = zoomLog != goalLog || opening != goalOpening || position != preview.target
         if (!isMoving) lastDrawAt = 0L
         return isMoving
     }
@@ -195,6 +207,7 @@ class SeekPreviewStrip @JvmOverloads constructor(
         const val CENTER_WIDTH_DP = 192
         const val SIDE_SCALE = 0.8f
         const val GAP_DP = 4
+        const val THIN_HEIGHT_DP = 16
         // Tiles on each side that may be on the screen, also while it slides
         const val DRAWN_SIDE = 5
         const val MAX_SLIDE = 2.5f

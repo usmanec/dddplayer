@@ -1,9 +1,9 @@
 package top.rootu.dddplayer.logic
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import top.rootu.dddplayer.logic.SeekPreviewLogic.Loading
 
 class SeekPreviewLogicTest {
 
@@ -52,9 +52,30 @@ class SeekPreviewLogicTest {
     }
 
     @Test
-    fun `nothing is loaded in advance from Alloha`() {
-        assertFalse(SeekPreviewLogic.mayPrefetch("/play.m3u8"))
-        assertTrue(SeekPreviewLogic.mayPrefetch("/video/index.m3u8"))
-        assertTrue(SeekPreviewLogic.mayPrefetch(null))
+    fun `online video is loaded for previews only by its switch, Alloha only by its own`() {
+        fun loading(scheme: String, path: String, online: Boolean = false, alloha: Boolean = false) =
+            SeekPreviewLogic.loading(scheme, path, online, alloha)
+        for (scheme in listOf("http", "HTTPS", "torbox", "torrent")) {
+            assertEquals(Loading.NONE, loading(scheme, "/v.mkv", alloha = true))
+            assertEquals(Loading.FULL, loading(scheme, "/v.mkv", online = true))
+        }
+        assertEquals(Loading.NONE, loading("http", "/play.m3u8", online = true))
+        assertEquals(Loading.GENTLE, loading("http", "/play.m3u8", alloha = true))
+        for (scheme in listOf("file", "content", "smb")) assertEquals(Loading.FULL, loading(scheme, "/v.mkv"))
+    }
+
+    @Test
+    fun `tiles get the nearest of the keyframes loaded in a row`() {
+        val grid = PreviewGrid<String>(5_000)
+        fun add(second: Double, name: String, follows: Boolean = true) = grid.add((second * 1_000_000).toLong(), name, follows)
+        assertEquals(listOf(0 to "a"), add(0.0, "a"))
+        assertEquals(emptyList<Any>(), add(4.0, "b"))
+        assertEquals(listOf(1 to "b"), add(8.0, "c"))
+        // Nothing between 8 and 21: 10 is nearer to c, 15 and 20 to d
+        assertEquals(listOf(2 to "c", 3 to "d", 4 to "d"), add(21.0, "d"))
+        // A seek forward and one back: nothing is made up in between
+        assertEquals(listOf(20 to "e"), add(101.0, "e", follows = false))
+        assertEquals(emptyList<Any>(), add(49.0, "f", follows = false))
+        assertEquals(listOf(10 to "f"), add(52.0, "g"))
     }
 }

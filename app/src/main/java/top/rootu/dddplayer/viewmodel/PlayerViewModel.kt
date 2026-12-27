@@ -785,6 +785,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         anaglyphDelegate.loadCustomSettings(_anaglyphType.value!!)
 
         playerManager = PlayerManager(application, playerListener)
+        playerManager.onKeyframeLoaded = { uri, keyframe -> if (_isLive.value != true) seekPreviewLoaderLazy.value.offer(uri, keyframe) }
 
         // Подписываемся на создание нового плеера
         playerManager.onPlayerCreated = { newPlayer ->
@@ -1624,36 +1625,53 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     /** Collects the frames of the whole video in advance. Waits until playback has a reserve. */
     private fun prefetchSeekPreview(p: Player) {
-        if (isUserInteracting || !p.isPlaying || p.totalBufferedDuration < PREVIEW_PREFETCH_BUFFER_MS) return
+        if (isUserInteracting) return
         val request = seekPreviewRequest(p.currentPosition) ?: return
-        if (!SeekPreviewLogic.mayPrefetch(request.uri.path)) return
+        // What the player has loaded for itself is taken at once
+        val mayLoad = p.isPlaying && p.totalBufferedDuration >= PREVIEW_PREFETCH_BUFFER_MS
+        if (!mayLoad && request.loading == SeekPreviewLogic.Loading.FULL) return
         val key = request.uri to request.center
         if (key == prefetchedPreview) return
         prefetchedPreview = key
         seekPreviewLoaderLazy.value.prefetch(request)
     }
 
+    private fun previewLoading(uri: Uri) =
+        SeekPreviewLogic.loading(uri.scheme, uri.path, repository.isOnlinePreviewEnabled(), repository.isAllohaPreviewEnabled())
+
+    /** The frames of the chosen place are loaded only after the user has stopped there: a seek on its own would come before them. */
+    val isSeekWaitingForPreview: Boolean
+        get() = repository.isSeekPreviewEnabled() && _isLive.value != true &&
+            player?.currentMediaItem?.localConfiguration?.uri?.let(::previewLoading) == SeekPreviewLogic.Loading.GENTLE
+
     private fun seekPreviewRequest(positionMs: Long): SeekPreviewLoader.Request? {
-        val duration = _duration.value ?: 0L
+        // Not the one on the screen: that is of the video before until the new playlist has come
+        val duration = player?.duration ?: 0L
         if (duration <= 0 || !repository.isSeekPreviewEnabled() || _isLive.value == true) return null
         val media = player?.currentMediaItem ?: return null
         val uri = media.localConfiguration?.uri ?: return null
         val intervalMs = SeekPreviewLogic.intervalMs(repository.getSeekStepMs())
         val manifest = player?.currentManifest
         val isWeb = uri.scheme.equals("http", ignoreCase = true) || uri.scheme.equals("https", ignoreCase = true)
+        val loading = previewLoading(uri)
         return SeekPreviewLoader.Request(
             uri = uri,
+            mediaId = media.mediaId,
             stereoType = _inputType.value ?: StereoInputType.NONE,
             intervalMs = intervalMs,
             positionMs = positionMs,
             center = SeekPreviewLogic.frameAt(positionMs, duration, intervalMs),
             last = SeekPreviewLogic.lastFrame(duration, intervalMs),
+            loading = loading,
+            loadedOffsetUs = if (manifest is DashManifest) loadedOffsetUs(manifest) else 0L,
             // Frames of a file may be megabytes each: from the network only those nearby are taken in advance
             wholeVideo = manifest is HlsManifest || manifest is DashManifest || !isWeb
         ) {
             val createSource = { playerManager.createPreviewDataSource(media.mediaId) }
             when {
-                manifest is HlsManifest -> HlsPreviewSource(createSource, manifest.mediaPlaylist)
+                loading == SeekPreviewLogic.Loading.NONE -> null
+                manifest is HlsManifest ->
+                    HlsPreviewSource(createSource, manifest.mediaPlaylist, likePlayer = loading == SeekPreviewLogic.Loading.GENTLE)
                 manifest is DashManifest -> DashPreviewSource(createSource, manifest)
                 manifest != null -> null
                 uri.scheme.equals(TorrentLogic.SCHEME, ignoreCase = true) ->
@@ -1665,6 +1683,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    /** The samples of DASH count from the beginning of their period, plus an offset of the manifest. */
+    private fun loadedOffsetUs(manifest: DashManifest): Long? {
+        if (manifest.periodCount != 1) return null
+        val video = manifest.getPeriod(0).adaptationSets.firstOrNull { it.type == C.TRACK_TYPE_VIDEO }
+        return -(video?.representations?.firstOrNull()?.presentationTimeOffsetUs ?: 0L)
+    }
+
     fun hideSeekPreview() {
         if (!seekPreviewLoaderLazy.isInitialized()) return
         seekPreviewLoaderLazy.value.cancel()
@@ -1672,9 +1697,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         _seekPreview.value = null
     }
 
-    fun closeSeekPreview() {
+    fun restSeekPreview() {
         hideSeekPreview()
-        if (seekPreviewLoaderLazy.isInitialized()) seekPreviewLoaderLazy.value.close()
+        if (seekPreviewLoaderLazy.isInitialized()) seekPreviewLoaderLazy.value.rest()
     }
 
     /** Returns the bar and the time to the player position after a cancelled seek, also on pause. */

@@ -233,7 +233,11 @@
     <string name="pref_seek_step">快进步长</string>
     <string name="pref_seek_step_desc">一次 ←/→ 按键移动的距离；按住时步长增加</string>
     <string name="pref_seek_preview">快进时显示预览</string>
-    <string name="pref_seek_preview_desc">以胶片条形式显示快进目标位置前后的画面：支持 MP4、MKV/WebM、HLS、DASH 和种子。会消耗额外流量，性能较弱的设备可能变卡。直播和受保护的视频没有预览。没有画面的位置显示时间</string>
+    <string name="pref_seek_preview_desc">以胶片条形式显示快进目标位置前后的画面。在线视频使用已加载内容中的画面，不消耗额外流量。直播和受保护的视频没有预览</string>
+    <string name="pref_online_preview">在线视频预览</string>
+    <string name="pref_online_preview_desc">单独加载整个在线视频的画面。关闭时，只有已观看和已缓冲的部分有预览。会消耗额外流量，性能较弱的设备可能变卡</string>
+    <string name="pref_alloha_preview">Alloha 预览（实验性）</string>
+    <string name="pref_alloha_preview_desc">停止快进后，在该位置加载几帧画面。按 OK 跳转，按返回取消。Alloha 可能因此中断播放：如果视频停止，请关闭</string>
     <string name="pref_seek_confirm">确认后再跳转</string>
     <string name="pref_seek_confirm_desc">遥控器的 ←/→ 只选择位置：按 OK 跳转，按返回取消。适合与预览一起使用</string>
     <string name="seek_confirm_hint">OK — 跳转，返回 — 取消</string>

@@ -745,6 +745,12 @@ class SettingsRepository private constructor(context: Context) {
     fun isSeekPreviewEnabled(): Boolean = prefs.getBoolean("seek_preview", false)
     fun setSeekPreviewEnabled(enabled: Boolean) = prefs.edit { putBoolean("seek_preview", enabled) }
 
+    // Both work only together with seek_preview. Without them online video gives only the frames the player has loaded for itself
+    fun isOnlinePreviewEnabled(): Boolean = prefs.getBoolean("seek_preview_online", false)
+    fun setOnlinePreviewEnabled(enabled: Boolean) = prefs.edit { putBoolean("seek_preview_online", enabled) }
+    fun isAllohaPreviewEnabled(): Boolean = prefs.getBoolean("seek_preview_alloha", false)
+    fun setAllohaPreviewEnabled(enabled: Boolean) = prefs.edit { putBoolean("seek_preview_alloha", enabled) }
+
     // Remote: arrows only choose the moment, OK goes there, Back cancels
     fun isSeekConfirmEnabled(): Boolean = prefs.getBoolean("seek_confirm", false)
     fun setSeekConfirmEnabled(enabled: Boolean) = prefs.edit { putBoolean("seek_confirm", enabled) }

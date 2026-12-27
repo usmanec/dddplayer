@@ -17,12 +17,30 @@ object SeekPreviewLogic {
     private const val CALM_PACE = 5f
     private const val MAX_ZOOM = 32f
 
+    /** Where frames come from besides what the player loads for itself: that is free and always used. */
+    enum class Loading {
+        /** Nowhere: no requests for previews at all. */
+        NONE,
+        /** After the user has stopped: one piece after another from the target on, asked for the way the player does it. */
+        GENTLE,
+        /** The whole video little by little while it plays, and the strip at once. */
+        FULL
+    }
+
     /**
-     * Whether frames may be loaded before anyone seeks. Not from Alloha, whose video goes through the server of LampaX or of
-     * Lampa's plugin (/play.m3u8): it watches what a viewer asks for and closes the session of one who takes pieces from all
-     * over the episode. The strip itself still loads its frames.
+     * Alloha's video goes through the server of LampaX or of Lampa's plugin (/play.m3u8). It watches what a viewer asks for and
+     * closes the session of one who takes pieces from all over the episode, so it has a switch of its own.
      */
-    fun mayPrefetch(path: String?): Boolean = path != "/play.m3u8"
+    fun loading(scheme: String?, path: String?, online: Boolean, alloha: Boolean): Loading = when {
+        !isOnline(scheme) -> Loading.FULL
+        path == "/play.m3u8" -> if (alloha) Loading.GENTLE else Loading.NONE
+        else -> if (online) Loading.FULL else Loading.NONE
+    }
+
+    /** Not a file of this device or of the home network (SMB). */
+    fun isOnline(scheme: String?): Boolean = scheme?.lowercase() in ONLINE_SCHEMES
+
+    private val ONLINE_SCHEMES = setOf("http", "https", TorBoxLogic.SCHEME, TorrentLogic.SCHEME, "magnet")
 
     /** One press of the remote moves the strip by exactly one frame. */
     fun intervalMs(seekStepMs: Int): Long = maxOf(seekStepMs.toLong(), MIN_INTERVAL_MS)
@@ -61,5 +79,28 @@ object SeekPreviewLogic {
             if (abs(it - center) <= SIDE_FRAMES + 2) 0
             else MAX_ZOOM.toInt() / (if (it == 0) MAX_ZOOM.toInt() else minOf(Integer.lowestOneBit(it), MAX_ZOOM.toInt()))
         }, { abs(it - center) }))
+    }
+}
+
+/**
+ * Gives every tile of the strip the nearest of the keyframes that come one after another from the player's loading. A tile is
+ * ready when a keyframe at or after it has come.
+ */
+class PreviewGrid<T>(intervalMs: Long) {
+    private val intervalUs = intervalMs * 1000
+    private var previous: Pair<Long, T>? = null
+
+    /** @param follows false after a seek: what is between this keyframe and the one before was not loaded */
+    fun add(timeUs: Long, frame: T, follows: Boolean): List<Pair<Int, T>> {
+        val before = previous
+        previous = timeUs to frame
+        val last = (timeUs / intervalUs).toInt()
+        if (before == null || !follows || timeUs < before.first) {
+            return if (timeUs - last * intervalUs <= intervalUs / 2) listOf(last to frame) else emptyList()
+        }
+        return ((before.first / intervalUs).toInt() + 1..last).map {
+            val tileUs = it * intervalUs
+            it to if (tileUs - before.first <= timeUs - tileUs) before.second else frame
+        }
     }
 }

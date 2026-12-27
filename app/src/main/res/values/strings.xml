@@ -250,7 +250,11 @@
     <string name="pref_seek_step">Seek step</string>
     <string name="pref_seek_step_desc">How far one LEFT/RIGHT press moves; holding the button speeds it up</string>
     <string name="pref_seek_preview">Preview while seeking</string>
-    <string name="pref_seek_preview_desc">Shows a film strip of frames around the moment you seek to: MP4, MKV/WebM, HLS, DASH and torrents. Uses extra traffic and may slow down weak devices. No previews for live streams and protected video. Where there is no frame, the time is shown</string>
+    <string name="pref_seek_preview_desc">Shows a film strip of frames around the moment you seek to. Online video gives frames of what is already loaded, without extra traffic. No previews for live streams and protected video</string>
+    <string name="pref_online_preview">Previews for online video</string>
+    <string name="pref_online_preview_desc">Loads frames of the whole online video separately. If off, only what you have watched and what is in the buffer has previews. Uses extra traffic and may slow down weak devices</string>
+    <string name="pref_alloha_preview">Previews for Alloha (experimental)</string>
+    <string name="pref_alloha_preview_desc">After you stop seeking, loads a few frames at that place. OK goes there, Back cancels. Alloha may block playback for this: if the video stops, turn it off</string>
     <string name="pref_seek_confirm">Seek after confirmation</string>
     <string name="pref_seek_confirm_desc">On the remote ←/→ only choose the moment: OK goes there, Back cancels. Handy with previews</string>
     <string name="seek_confirm_hint">OK — go, Back — cancel</string>

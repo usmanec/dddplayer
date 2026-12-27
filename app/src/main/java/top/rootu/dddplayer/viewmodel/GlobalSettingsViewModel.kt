@@ -179,6 +179,10 @@ class GlobalSettingsViewModel(application: Application) : AndroidViewModel(appli
 
     private val _isSeekPreviewEnabled = MutableLiveData(repository.isSeekPreviewEnabled())
     val isSeekPreviewEnabled: LiveData<Boolean> = _isSeekPreviewEnabled
+    private val _isOnlinePreviewEnabled = MutableLiveData(repository.isOnlinePreviewEnabled())
+    val isOnlinePreviewEnabled: LiveData<Boolean> = _isOnlinePreviewEnabled
+    private val _isAllohaPreviewEnabled = MutableLiveData(repository.isAllohaPreviewEnabled())
+    val isAllohaPreviewEnabled: LiveData<Boolean> = _isAllohaPreviewEnabled
 
     private val _isSeekConfirmEnabled = MutableLiveData(repository.isSeekConfirmEnabled())
     val isSeekConfirmEnabled: LiveData<Boolean> = _isSeekConfirmEnabled
@@ -516,6 +520,16 @@ class GlobalSettingsViewModel(application: Application) : AndroidViewModel(appli
     fun toggleSeekPreview(enabled: Boolean) {
         repository.setSeekPreviewEnabled(enabled)
         _isSeekPreviewEnabled.value = enabled
+    }
+
+    fun toggleOnlinePreview(enabled: Boolean) {
+        repository.setOnlinePreviewEnabled(enabled)
+        _isOnlinePreviewEnabled.value = enabled
+    }
+
+    fun toggleAllohaPreview(enabled: Boolean) {
+        repository.setAllohaPreviewEnabled(enabled)
+        _isAllohaPreviewEnabled.value = enabled
     }
 
     fun toggleSeekConfirm(enabled: Boolean) {

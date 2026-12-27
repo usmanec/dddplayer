@@ -172,13 +172,22 @@ Option `seek_preview`, off by default. `PlayerUiController.onSeekTarget` reports
 the progress bar. The playing video is not touched until the seek is finished.
 
 - One tile is one seek step, at least 5 s. A tile shows the nearest keyframe; if that frame belongs to a neighbour (the video has no keyframe of
-  its own there), the tile is dimmed. A frame that is not loaded is a tile with the time, another picture is never put in its place.
+  its own there), the tile is dimmed. A frame that is not loaded is only a small time without a tile; without any frames
+  the strip shrinks to a thin line.
 - `seekToPreviewed`: playback goes on from the keyframe in the middle of the strip, not from the exact target, so the first picture is the one
   that was on the tile.
-- Loading: while the strip is open only what is on the screen, from the target to the edges, 2 pieces at a time; passed frames are dropped even
-  in the middle of a download. While playing, one frame at a time with pauses, for the whole video: first every 32nd frame, then every 16th and so
-  on. A long film gets rarer frames, about one in a minute or so. Nothing is loaded in advance for Alloha (`/play.m3u8` of LampaX's local server,
-  `SeekPreviewLogic.mayPrefetch`): it blocks a viewer who takes pieces from all over the episode.
+- Online video (`http`, `https`, TorBox, torrents) without further options gives only frames of what the player has loaded for itself:
+  `KeyframeTap` stands between the extractor and the buffer (files, HLS, DASH) and copies the keyframes, `PreviewGrid` gives them to the tiles.
+  No requests to the server. Everything watched and the buffer ahead have them.
+  The pictures are kept apart from the buffer (up to 200) and stay after a seek, a change of quality and leaving the player.
+- `seek_preview_online`, off by default: frames of the whole video are loaded separately, as for files of the device and SMB. While the strip is
+  open only what is on the screen, from the target to the edges, 2 pieces at a time; passed frames are dropped even in the middle of a download.
+  While playing, one frame at a time with pauses: first every 32nd frame, then every 16th and so on. A long film gets rarer frames, about one in
+  a minute or so.
+- `seek_preview_alloha`, off by default, only for Alloha (`/play.m3u8` of LampaX's local server): it blocks a viewer who takes pieces from all
+  over the episode, so `seek_preview_online` does not apply to it. 0.7 s after the user stops, the target and 3 tiles after it are loaded one by
+  one, by requests without a range, like the player's own. Any error ends the loading. With the remote such a seek waits for OK,
+  as with `seek_confirm`: otherwise it would come before the frames. `SeekPreviewLogic.loading` chooses the way.
 - Fast seeking zooms the strip out: every other tile is squeezed out between its neighbours (`SeekPreviewLogic.zoom`, `stride`). Those that stay
   are the ones loaded first.
 - `KeyframeDecoder`: one `MediaCodec` for all the frames. A software decoder is preferred: on Amlogic a second hardware one next to the playing

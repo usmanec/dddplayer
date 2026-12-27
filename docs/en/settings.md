@@ -43,6 +43,8 @@ Room records older than 30 days are deleted when a playlist is loaded (`cleanupO
 | `pause_dim_level` | 60 | Dimming on pause, % |
 | `seek_step_ms` | 5000 | Seek step for one ←/→ press, ms: 500 (0.5 s), then 1000…60000 |
 | `seek_preview` | false | Film strip of frames around the seek target, see "Seek previews" in playback.md |
+| `seek_preview_online` | false | Separate loading of frames for online video. Shown and works only together with `seek_preview` |
+| `seek_preview_alloha` | false | Experimental: a few frames of Alloha after the seek has stopped. Shown and works only together with `seek_preview` |
 | `seek_confirm` | false | Remote: ←/→ only choose the moment, OK goes there, Back cancels; without an answer the seek is dropped after 15 s |
 | `global_resize_mode`, `video_zoom_scale`, `remember_zoom` | 0 (FIT), 115, false | Scale |
 | `video_decoder_priority` | same as `decoder_priority` if it was changed, otherwise `EXTENSION_RENDERER_MODE_ON` (HW+) | Priority of the built-in AV1 (dav1d) over the device's decoders, "Video" section |
