@@ -18,6 +18,8 @@ import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
  * One decoder for all the frames: making a new one takes longer than decoding. A software one is preferred:
  * it is about as fast for a single frame, and a second hardware one may get in the way of the playing video (on Amlogic boxes
  * the sound path depends on the state of the video decoder). A hardware one gets a low priority, so the system can take it away.
+ * HEVC has a software decoder of our own: that of Android cannot do 10 bits, and for a second hardware one there is not always
+ * enough memory (on S905X4 with 4K it hung for 24 s and gave nothing).
  * One thread only.
  */
 class KeyframeDecoder {
@@ -30,6 +32,9 @@ class KeyframeDecoder {
 
     // Decoders of the current type that have not failed yet, software ones first
     private var candidates: List<MediaCodecInfo> = emptyList()
+
+    /** The own decoder of HEVC has not failed on this video. */
+    private var ownCanDecode = true
 
     /** Set at the first frame of a video that only a hardware decoder can handle. */
     @Volatile
@@ -45,13 +50,19 @@ class KeyframeDecoder {
         if (mime != type) {
             release()
             type = mime
+            ownCanDecode = true
             val format = keyframe.format.buildUpon().setSampleMimeType(mime)
                 .setCodecs(keyframe.format.codecs.takeIf { mime == keyframe.format.sampleMimeType }).build()
-            // The software HEVC decoder of Android cannot do 10 bits: those that can go first. The size and the rate do not count:
+            // Those that can do the profile go first. The size and the rate do not count:
             // software H.264 says no to 4K and to 60 fps, but does one frame in 0.3 s, and it may work in advance
             val anySize = format.buildUpon().setWidth(Format.NO_VALUE).setHeight(Format.NO_VALUE).setFrameRate(Format.NO_VALUE.toFloat()).build()
             candidates = MediaCodecUtil.getDecoderInfos(mime, false, false)
                 .sortedWith(compareBy({ !it.isFormatSupported(anySize) }, { it.hardwareAccelerated }))
+        }
+        if (mime == MimeTypes.VIDEO_H265 && ownCanDecode) {
+            isHardware = false
+            HevcKeyframeJni.picture(keyframe.format.initializationData, keyframe.data, maxWidth, maxHeight)?.let { return it }
+            ownCanDecode = false
         }
         while (true) {
             val info = candidates.firstOrNull() ?: throw IllegalStateException("No decoder for $mime")

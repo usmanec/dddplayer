@@ -18,3 +18,4 @@ local.properties
 /av1/build/
 /audioenc/build/
 /ffmpeg/build/
+/previewdec/build/
