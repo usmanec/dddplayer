@@ -141,7 +141,10 @@ class SeekPreviewStrip @JvmOverloads constructor(
     private fun drawStillFrame(canvas: Canvas, frame: Bitmap, x: Float, y: Float, maxWidth: Float, maxHeight: Float, alpha: Int) {
         val scale = minOf(maxWidth / frame.width, maxHeight / frame.height)
         picture.set(x - frame.width * scale / 2, y - frame.height * scale / 2, x + frame.width * scale / 2, y + frame.height * scale / 2)
-        drawOutline(canvas, picture, alpha / 255f)
+        drawOutline(canvas, picture, 1f)
+        // A dim frame is dark, the video does not show through it
+        outlinePaint.alpha = 255
+        canvas.drawRect(picture, outlinePaint)
         framePaint.alpha = alpha
         canvas.drawBitmap(frame, null, picture, framePaint)
     }
