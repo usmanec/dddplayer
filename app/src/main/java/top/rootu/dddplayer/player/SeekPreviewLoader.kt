@@ -49,6 +49,8 @@ class SeekPreviewLoader(private val onPreview: (SeekPreview) -> Unit) {
         val loadedOffsetUs: Long?,
         /** False if frames far from the playing position are too expensive to load in advance. */
         val wholeVideo: Boolean,
+        /** How many pictures may be kept, [SeekPreviewLogic.FRAME_LIMITS]. */
+        val maxFrames: Int,
         /** Null if this video cannot give frames: the strip then shows only the times. */
         val createSource: () -> PreviewSource?
     )
@@ -167,7 +169,7 @@ class SeekPreviewLoader(private val onPreview: (SeekPreview) -> Unit) {
     /** Loads the frames of the whole video little by little. */
     fun prefetch(request: Request) {
         if (shown != null) return
-        load(videoFor(request), request, SeekPreviewLogic.loadOrder(request.center, request.last, request.wholeVideo), isUrgent = false)
+        load(videoFor(request), request, SeekPreviewLogic.loadOrder(request.center, request.last, request.wholeVideo, request.maxFrames), isUrgent = false)
     }
 
     /** The strip is hidden. */
@@ -394,7 +396,8 @@ private class SeekPreviewVideo(private val request: SeekPreviewLoader.Request) {
     var unsupported = source == null
         private set
 
-    fun matches(other: SeekPreviewLoader.Request) = hasSamePictures(other) && request.uri == other.uri && request.loading == other.loading
+    fun matches(other: SeekPreviewLoader.Request) = hasSamePictures(other) && request.uri == other.uri && request.loading == other.loading &&
+        request.maxFrames == other.maxFrames
 
     /** Another quality or another way of loading at most. */
     fun hasSamePictures(other: SeekPreviewLoader.Request) = request.mediaId == other.mediaId &&
@@ -452,8 +455,8 @@ private class SeekPreviewVideo(private val request: SeekPreviewLoader.Request) {
 
     /** Drops the frames farthest from [number] when there are too many, but not those loaded in advance: they would load again. */
     private fun trim(number: Int) = synchronized(frames) {
-        val step = SeekPreviewLogic.prefetchStep(request.last)
-        while (frames.size() > SeekPreviewLogic.MAX_FRAMES) {
+        val step = SeekPreviewLogic.prefetchStep(request.last, request.maxFrames)
+        while (frames.size() > request.maxFrames) {
             val farthest = (0 until frames.size()).map { frames.keyAt(it) }.filter { it % step != 0 && frames.get(it) != null }
                 .maxByOrNull { abs(it - number) } ?: break
             frames.remove(farthest)
@@ -540,7 +543,7 @@ private class SeekPreviewVideo(private val request: SeekPreviewLoader.Request) {
 
     private companion object {
         const val TAG = "SeekPreview"
-        // 180 KB each, SeekPreviewLogic.MAX_FRAMES of them at most
+        // SeekPreviewLogic.FRAME_BYTES each
         const val WIDTH = 400
         const val HEIGHT = 225
         const val MAX_FAILURES_IN_ROW = 3

@@ -716,4 +716,17 @@
     <string name="pref_skip_silence_off">Відтворювати як є</string>
     <string name="pref_skip_silence_on">Пропускати фрагменти з тишею в аудіопотоці</string>
     <string name="pref_update_check">Перевірити оновлення</string>
+
+    <!-- Memory -->
+    <string name="settings_cat_memory">Пам\'ять</string>
+    <string name="pref_memory_now">Зайнято зараз</string>
+    <string name="pref_memory_now_desc">Скільки займає сам плеєр. На пристрої вільно %1$d з %2$d МБ. Натисніть, щоб оновити</string>
+    <string name="pref_memory_buffer_desc">Найбільше пам\'яті займає відео з мережі. Менший буфер її звільняє, але за слабкого інтернету відео частіше зупинятиметься</string>
+    <string name="pref_memory_preview_desc">Кадри для перемотування зберігаються в пам\'яті. Якщо вимкнути, вони нічого не займають</string>
+    <string name="pref_preview_memory">Пам\'ять для прев\'ю</string>
+    <string name="pref_preview_memory_desc">Що менше пам\'яті, то менше кадрів готово заздалегідь, а далекі доведеться завантажувати знову</string>
+    <string name="pref_preview_background">Зберігати прев\'ю у фоні</string>
+    <string name="pref_preview_background_desc">Поки ви в іншій програмі або в налаштуваннях, кадри залишаються в пам\'яті й готові одразу після повернення</string>
+    <string name="memory_up_to_mb">до %d МБ</string>
+    <string name="memory_auto_up_to_mb">Авто, до %d МБ</string>
 </resources>

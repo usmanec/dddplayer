@@ -1702,7 +1702,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             loading = loading,
             loadedOffsetUs = if (manifest is DashManifest) loadedOffsetUs(manifest) else 0L,
             // Frames of a file may be megabytes each: from the network only those nearby are taken in advance
-            wholeVideo = manifest is HlsManifest || manifest is DashManifest || !isWeb
+            wholeVideo = manifest is HlsManifest || manifest is DashManifest || !isWeb,
+            maxFrames = repository.getPreviewFrames()
         ) {
             val createSource = { playerManager.createPreviewDataSource(media.mediaId) }
             when {
@@ -1736,7 +1737,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun restSeekPreview() {
         hideSeekPreview()
-        if (seekPreviewLoaderLazy.isInitialized()) seekPreviewLoaderLazy.value.rest()
+        if (!seekPreviewLoaderLazy.isInitialized()) return
+        if (repository.isPreviewKeptInBackground()) seekPreviewLoaderLazy.value.rest() else seekPreviewLoaderLazy.value.close()
     }
 
     /** Returns the bar and the time to the player position after a cancelled seek, also on pause. */

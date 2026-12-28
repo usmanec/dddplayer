@@ -1931,6 +1931,55 @@
                 </LinearLayout>
             </LinearLayout>
 
+            <!-- Память: что ее занимает; часть пунктов повторяет другие разделы -->
+            <LinearLayout
+                android:id="@+id/section_memory"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <LinearLayout android:id="@+id/item_memory_now" style="@style/SettingsItemContainer">
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:duplicateParentState="true">
+                        <TextView style="@style/SettingsItemTitle" android:text="@string/pref_memory_now" />
+                        <TextView android:id="@+id/text_memory_now_desc" style="@style/SettingsItemDesc" />
+                    </LinearLayout>
+                    <TextView android:id="@+id/text_memory_now_value" style="@style/SettingsItemValue" />
+                </LinearLayout>
+
+                <LinearLayout android:id="@+id/item_memory_buffer" style="@style/SettingsItemContainer">
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:duplicateParentState="true">
+                        <TextView style="@style/SettingsItemTitle" android:text="@string/pref_buffer_size" />
+                        <TextView style="@style/SettingsItemDesc" android:text="@string/pref_memory_buffer_desc" />
+                    </LinearLayout>
+                    <TextView android:id="@+id/text_memory_buffer_value" style="@style/SettingsItemValue" />
+                </LinearLayout>
+
+                <LinearLayout android:id="@+id/item_memory_preview" style="@style/SettingsItemContainer">
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:duplicateParentState="true">
+                        <TextView style="@style/SettingsItemTitle" android:text="@string/pref_seek_preview" />
+                        <TextView style="@style/SettingsItemDesc" android:text="@string/pref_memory_preview_desc" />
+                    </LinearLayout>
+                    <androidx.appcompat.widget.SwitchCompat android:id="@+id/switch_memory_preview" android:layout_width="wrap_content" android:layout_height="wrap_content" android:clickable="false" android:focusable="false" />
+                </LinearLayout>
+
+                <LinearLayout android:id="@+id/item_memory_preview_frames" style="@style/SettingsItemContainer">
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:duplicateParentState="true">
+                        <TextView style="@style/SettingsItemTitle" android:text="@string/pref_preview_memory" />
+                        <TextView style="@style/SettingsItemDesc" android:text="@string/pref_preview_memory_desc" />
+                    </LinearLayout>
+                    <TextView android:id="@+id/text_memory_preview_frames_value" style="@style/SettingsItemValue" />
+                </LinearLayout>
+
+                <LinearLayout android:id="@+id/item_memory_preview_background" style="@style/SettingsItemContainer">
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:duplicateParentState="true">
+                        <TextView style="@style/SettingsItemTitle" android:text="@string/pref_preview_background" />
+                        <TextView style="@style/SettingsItemDesc" android:text="@string/pref_preview_background_desc" />
+                    </LinearLayout>
+                    <androidx.appcompat.widget.SwitchCompat android:id="@+id/switch_memory_preview_background" android:layout_width="wrap_content" android:layout_height="wrap_content" android:clickable="false" android:focusable="false" />
+                </LinearLayout>
+            </LinearLayout>
+
             <LinearLayout
                 android:id="@+id/section_app"
                 android:layout_width="match_parent"

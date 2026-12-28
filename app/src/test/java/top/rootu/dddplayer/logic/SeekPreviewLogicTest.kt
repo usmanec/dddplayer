@@ -104,4 +104,13 @@ class SeekPreviewLogicTest {
         assertEquals(true, rough.take(5 * 7).all { it })
         assertEquals(false, rough.drop(5 * 10).any { it })
     }
+
+    @Test
+    fun `less memory means rarer frames in advance and room for those nearby`() {
+        for (limit in SeekPreviewLogic.FRAME_LIMITS) {
+            val order = SeekPreviewLogic.loadOrder(center = 1000, last = 2000, maxFrames = limit)
+            assertEquals("$limit: ${order.size}", true, order.size <= limit)
+            assertEquals(true, order.containsAll((995..1005).toList()))
+        }
+    }
 }

@@ -1,20 +1,21 @@
 package top.rootu.dddplayer.ui
 
-import android.content.res.Configuration
-import android.content.pm.PackageManager
+import android.app.ActivityManager
 import android.app.Dialog
-import androidx.appcompat.app.AlertDialog
-import android.widget.EditText
-import android.text.InputType
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.os.Bundle
+import android.os.Debug
+import android.text.InputType
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -26,38 +27,44 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.addCallback
 import androidx.activity.viewModels
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.appcompat.widget.SwitchCompat
-import androidx.core.os.LocaleListCompat
-import androidx.core.net.toUri
 import androidx.constraintlayout.widget.ConstraintLayout
+import androidx.core.net.toUri
+import androidx.core.os.LocaleListCompat
 import androidx.core.view.children
-import androidx.core.view.updateLayoutParams
 import androidx.core.view.isVisible
+import androidx.core.view.updateLayoutParams
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import top.rootu.dddplayer.BuildConfig
 import top.rootu.dddplayer.R
 import top.rootu.dddplayer.data.SettingsRepository
 import top.rootu.dddplayer.logic.AudioMixerLogic
-import top.rootu.dddplayer.logic.RemoteKeyLogic
 import top.rootu.dddplayer.logic.AudioPassthroughLogic
 import top.rootu.dddplayer.logic.AudioProfileLogic
 import top.rootu.dddplayer.logic.OpenSourceLicenses
+import top.rootu.dddplayer.logic.RemoteKeyLogic
+import top.rootu.dddplayer.logic.SeekPreviewLogic
 import top.rootu.dddplayer.logic.SeekStepLogic
 import top.rootu.dddplayer.logic.SkipSegmentsLogic
 import top.rootu.dddplayer.logic.TorBoxLogic
 import top.rootu.dddplayer.logic.UpdateInfo
 import top.rootu.dddplayer.model.MenuItem
 import top.rootu.dddplayer.model.PlaybackSpeed
+import top.rootu.dddplayer.model.StereoOutputMode
 import top.rootu.dddplayer.player.AudioOutputCapabilities
 import top.rootu.dddplayer.player.DoviBridge
+import top.rootu.dddplayer.player.NetworkBufferLoadControl
 import top.rootu.dddplayer.ui.adapter.SideMenuAdapter
 import top.rootu.dddplayer.ui.calibration.CalibrationWizardActivity
 import top.rootu.dddplayer.utils.LocaleUtils
-import top.rootu.dddplayer.model.StereoOutputMode
 import top.rootu.dddplayer.viewmodel.GlobalSettingsViewModel
 import top.rootu.dddplayer.viewmodel.UpdateViewModel
 
@@ -91,6 +98,7 @@ class GlobalSettingsActivity : AppCompatActivity() {
         SettingsCategory(R.id.section_segments, R.string.settings_cat_segments, R.drawable.ic_settings_segments),
         SettingsCategory(R.id.section_3d, R.string.settings_cat_3d, R.drawable.ic_settings_3d),
         SettingsCategory(R.id.section_control, R.string.settings_cat_control, R.drawable.ic_settings_remote),
+        SettingsCategory(R.id.section_memory, R.string.settings_cat_memory, R.drawable.ic_settings_memory),
         SettingsCategory(R.id.section_app, R.string.pref_sec_app, R.drawable.ic_settings_info)
     )
     private val categoryViews = mutableListOf<View>()
@@ -397,6 +405,53 @@ class GlobalSettingsActivity : AppCompatActivity() {
         categories.forEachIndexed { i, category -> findViewById<View>(category.sectionId).isVisible = i == index }
         categoryViews.forEachIndexed { i, view -> view.isSelected = i == index }
         scrollView.scrollTo(0, 0)
+        if (categories[index].sectionId == R.id.section_memory) showMemoryUse()
+    }
+
+    /** Часть пунктов та же, что в других разделах: здесь собрано все, что занимает память. */
+    private fun setupMemorySection(chooseBufferSize: View.OnClickListener) {
+        val textBuffer = findViewById<TextView>(R.id.text_memory_buffer_value)
+        val switchPreview = findViewById<SwitchCompat>(R.id.switch_memory_preview)
+        val itemFrames = findViewById<View>(R.id.item_memory_preview_frames)
+        val textFrames = findViewById<TextView>(R.id.text_memory_preview_frames_value)
+        val itemBackground = findViewById<View>(R.id.item_memory_preview_background)
+        val switchBackground = findViewById<SwitchCompat>(R.id.switch_memory_preview_background)
+        fun framesLabel(count: Int) = getString(R.string.memory_up_to_mb, count * SeekPreviewLogic.FRAME_BYTES / 1024 / 1024)
+
+        findViewById<View>(R.id.item_memory_now).setOnClickListener { showMemoryUse() }
+        findViewById<View>(R.id.item_memory_buffer).setOnClickListener(chooseBufferSize)
+        findViewById<View>(R.id.item_memory_preview).setOnClickListener { settingsViewModel.toggleSeekPreview(!switchPreview.isChecked) }
+        itemFrames.setOnClickListener {
+            val limits = SeekPreviewLogic.FRAME_LIMITS
+            showSingleChoiceDialog(
+                getString(R.string.pref_preview_memory), limits.map(::framesLabel), limits.indexOf(settingsViewModel.previewFrames.value)
+            ) { settingsViewModel.setPreviewFrames(limits[it]) }
+        }
+        itemBackground.setOnClickListener { settingsViewModel.togglePreviewKeptInBackground(!switchBackground.isChecked) }
+
+        settingsViewModel.targetBufferMB.observe(this) { size ->
+            textBuffer.text = if (size == SettingsRepository.BUFFER_SIZE_AUTO)
+                getString(R.string.memory_auto_up_to_mb, NetworkBufferLoadControl.autoBufferBytes() / 1024 / 1024)
+            else getString(R.string.buffer_size_mb, size)
+        }
+        settingsViewModel.isSeekPreviewEnabled.observe(this) { enabled ->
+            switchPreview.isChecked = enabled
+            itemFrames.isVisible = enabled
+            itemBackground.isVisible = enabled
+        }
+        settingsViewModel.previewFrames.observe(this) { textFrames.text = framesLabel(it) }
+        settingsViewModel.isPreviewKeptInBackground.observe(this) { switchBackground.isChecked = it }
+    }
+
+    private fun showMemoryUse() {
+        lifecycleScope.launch {
+            // Обход всей памяти процесса, на слабом боксе десятки миллисекунд
+            val usedMb = withContext(Dispatchers.IO) { Debug.getPss() / 1024 }
+            val memory = ActivityManager.MemoryInfo().also { getSystemService(ActivityManager::class.java).getMemoryInfo(it) }
+            findViewById<TextView>(R.id.text_memory_now_value).text = getString(R.string.buffer_size_mb, usedMb.toInt())
+            findViewById<TextView>(R.id.text_memory_now_desc).text =
+                getString(R.string.pref_memory_now_desc, (memory.availMem shr 20).toInt(), (memory.totalMem shr 20).toInt())
+        }
     }
 
     /** Фокус на настройки выбранной категории: последний выбранный пункт или первый видимый. */
@@ -1024,7 +1079,7 @@ class GlobalSettingsActivity : AppCompatActivity() {
             }
         }
 
-        itemBufferSize.setOnClickListener {
+        val chooseBufferSize = View.OnClickListener {
             val availableOptions = settingsViewModel.targetBufferOptions
             val optionsLabels = availableOptions.map {
                 if (it == SettingsRepository.BUFFER_SIZE_AUTO) getString(R.string.buffer_size_auto) else getString(R.string.buffer_size_mb, it)
@@ -1036,6 +1091,8 @@ class GlobalSettingsActivity : AppCompatActivity() {
                 settingsViewModel.setTargetBufferMB(availableOptions[it])
             }
         }
+        itemBufferSize.setOnClickListener(chooseBufferSize)
+        setupMemorySection(chooseBufferSize)
 
         // Languages
         itemAudioLang.setOnClickListener {

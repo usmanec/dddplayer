@@ -8,6 +8,7 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import top.rootu.dddplayer.logic.RemoteKeyLogic
+import top.rootu.dddplayer.logic.SeekPreviewLogic
 import top.rootu.dddplayer.logic.AnaglyphLogic
 import top.rootu.dddplayer.logic.AudioMixerLogic
 import top.rootu.dddplayer.logic.AudioPassthroughLogic
@@ -755,6 +756,14 @@ class SettingsRepository private constructor(context: Context) {
 
     fun getPreviewStyle(): Int = prefs.getInt("seek_preview_style", PREVIEW_SINGLE).takeIf { it in PREVIEW_SINGLE..PREVIEW_STRIP } ?: PREVIEW_SINGLE
     fun setPreviewStyle(style: Int) = prefs.edit { putInt("seek_preview_style", style) }
+
+    /** How many preview pictures may be kept in memory, one of [SeekPreviewLogic.FRAME_LIMITS]. */
+    fun getPreviewFrames(): Int = prefs.getInt("seek_preview_frames", 0).takeIf { it in SeekPreviewLogic.FRAME_LIMITS } ?: SeekPreviewLogic.FRAME_LIMITS.last()
+    fun setPreviewFrames(count: Int) = prefs.edit { putInt("seek_preview_frames", count) }
+
+    /** Whether the pictures stay in memory while the player is not on the screen. */
+    fun isPreviewKeptInBackground(): Boolean = prefs.getBoolean("seek_preview_background", true)
+    fun setPreviewKeptInBackground(kept: Boolean) = prefs.edit { putBoolean("seek_preview_background", kept) }
 
     // Both work only together with seek_preview. Without them online video gives only the frames the player has loaded for itself
     fun isOnlinePreviewEnabled(): Boolean = prefs.getBoolean("seek_preview_online", false)

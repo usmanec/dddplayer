@@ -181,6 +181,10 @@ class GlobalSettingsViewModel(application: Application) : AndroidViewModel(appli
     val isSeekPreviewEnabled: LiveData<Boolean> = _isSeekPreviewEnabled
     private val _previewStyle = MutableLiveData(repository.getPreviewStyle())
     val previewStyle: LiveData<Int> = _previewStyle
+    private val _previewFrames = MutableLiveData(repository.getPreviewFrames())
+    val previewFrames: LiveData<Int> = _previewFrames
+    private val _isPreviewKeptInBackground = MutableLiveData(repository.isPreviewKeptInBackground())
+    val isPreviewKeptInBackground: LiveData<Boolean> = _isPreviewKeptInBackground
     private val _isOnlinePreviewEnabled = MutableLiveData(repository.isOnlinePreviewEnabled())
     val isOnlinePreviewEnabled: LiveData<Boolean> = _isOnlinePreviewEnabled
     private val _isAllohaPreviewEnabled = MutableLiveData(repository.isAllohaPreviewEnabled())
@@ -527,6 +531,16 @@ class GlobalSettingsViewModel(application: Application) : AndroidViewModel(appli
     fun setPreviewStyle(style: Int) {
         repository.setPreviewStyle(style)
         _previewStyle.value = style
+    }
+
+    fun setPreviewFrames(count: Int) {
+        repository.setPreviewFrames(count)
+        _previewFrames.value = count
+    }
+
+    fun togglePreviewKeptInBackground(kept: Boolean) {
+        repository.setPreviewKeptInBackground(kept)
+        _isPreviewKeptInBackground.value = kept
     }
 
     fun toggleOnlinePreview(enabled: Boolean) {

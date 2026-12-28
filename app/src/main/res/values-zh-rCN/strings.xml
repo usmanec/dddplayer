@@ -718,4 +718,17 @@
     <string name="track_number">音轨 %1$d</string>
     <string name="storage_permission_denied">没有存储权限，部分文件可能无法播放。</string>
     <string name="update_no_changelog">未提供更新日志。</string>
+
+    <!-- Memory -->
+    <string name="settings_cat_memory">内存</string>
+    <string name="pref_memory_now">当前占用</string>
+    <string name="pref_memory_now_desc">播放器自身占用的内存。设备可用 %1$d MB，共 %2$d MB。按下可刷新</string>
+    <string name="pref_memory_buffer_desc">网络视频占用的内存最多。缩小缓冲区可释放内存，但网络较差时视频会更常停顿</string>
+    <string name="pref_memory_preview_desc">用于快进预览的画面保存在内存中。关闭后不占用内存</string>
+    <string name="pref_preview_memory">预览占用内存</string>
+    <string name="pref_preview_memory_desc">内存越少，提前准备好的画面越少，较远的画面需要重新加载</string>
+    <string name="pref_preview_background">在后台保留预览</string>
+    <string name="pref_preview_background_desc">在其他应用或设置中时，画面仍保留在内存中，返回后立即可用</string>
+    <string name="memory_up_to_mb">最多 %d MB</string>
+    <string name="memory_auto_up_to_mb">自动，最多 %d MB</string>
 </resources>

@@ -735,4 +735,17 @@
     <string name="track_number">Track %1$d</string>
     <string name="storage_permission_denied">Storage permission denied. Some files may not play.</string>
     <string name="update_no_changelog">No changelog provided.</string>
+
+    <!-- Memory -->
+    <string name="settings_cat_memory">Memory</string>
+    <string name="pref_memory_now">In use now</string>
+    <string name="pref_memory_now_desc">What the player itself takes. The device has %1$d MB of %2$d MB free. Press to refresh</string>
+    <string name="pref_memory_buffer_desc">Video from the network takes the most memory. A smaller buffer frees it, but on a weak connection the video will stop more often</string>
+    <string name="pref_memory_preview_desc">Frames for seeking are kept in memory. Turned off, they take nothing</string>
+    <string name="pref_preview_memory">Memory for previews</string>
+    <string name="pref_preview_memory_desc">With less memory fewer frames are ready in advance, and distant ones are loaded again</string>
+    <string name="pref_preview_background">Keep previews in the background</string>
+    <string name="pref_preview_background_desc">While you are in another app or in the settings, the frames stay in memory and are ready when you come back</string>
+    <string name="memory_up_to_mb">up to %d MB</string>
+    <string name="memory_auto_up_to_mb">Auto, up to %d MB</string>
 </resources>

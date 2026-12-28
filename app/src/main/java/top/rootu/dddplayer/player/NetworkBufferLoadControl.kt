@@ -92,6 +92,10 @@ class NetworkBufferLoadControl private constructor(
          */
         fun maxBufferBytesForHeap(): Int = maxBufferBytesForHeap(Runtime.getRuntime().maxMemory())
 
+        /** До скольких байт может вырасти буфер сетевого видео в режиме "Авто". */
+        fun autoBufferBytes(): Int =
+            (DEFAULT_VIDEO_BUFFER_SIZE + DEFAULT_AUDIO_BUFFER_SIZE).coerceAtMost(maxBufferBytesForHeap())
+
         internal fun maxBufferBytesForHeap(maxHeap: Long): Int {
             val reserve = (maxHeap / 2).coerceIn(MIN_HEAP_RESERVE_BYTES, MAX_HEAP_RESERVE_BYTES)
             return (maxHeap - reserve).coerceIn(MIN_BUFFER_BYTES.toLong(), Int.MAX_VALUE.toLong()).toInt()

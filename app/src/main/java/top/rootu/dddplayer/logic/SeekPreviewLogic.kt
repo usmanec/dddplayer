@@ -9,10 +9,9 @@ object SeekPreviewLogic {
 
     // Closer frames would often be the same keyframe
     private const val MIN_INTERVAL_MS = 5_000L
-    /** Frames kept in memory. */
-    const val MAX_FRAMES = 200
-    // How many are loaded in advance; a longer video gets rarer ones
-    private const val PREFETCH_FRAMES = 150
+    /** How many frames may be kept in memory, 180 KB each: the user chooses. */
+    val FRAME_LIMITS = listOf(50, 100, 200)
+    const val FRAME_BYTES = 400 * 225 * 2
     // More frames a second than this only flicker, so the strip is zoomed out
     private const val CALM_PACE = 5f
     private const val MAX_ZOOM = 32f
@@ -86,9 +85,10 @@ object SeekPreviewLogic {
     fun intervalMs(seekStepMs: Int): Long = maxOf(seekStepMs.toLong(), MIN_INTERVAL_MS)
 
     /** Every which frame is loaded in advance, a power of two: all of them for an episode, one in a minute or so for a long film. */
-    fun prefetchStep(last: Int): Int {
+    fun prefetchStep(last: Int, maxFrames: Int = FRAME_LIMITS.last()): Int {
         var step = 1
-        while (last / step > PREFETCH_FRAMES) step *= 2
+        // The rest is for those around the playing position
+        while (last / step > maxFrames * 3 / 4) step *= 2
         return step
     }
 
@@ -113,8 +113,8 @@ object SeekPreviewLogic {
      * What to load in advance, the most useful first: the strip around [center], then the video roughly, then in more detail.
      * The rough frames are those that stay on the strip when it is zoomed out.
      */
-    fun loadOrder(center: Int, last: Int, wholeVideo: Boolean = true): List<Int> {
-        val step = prefetchStep(last)
+    fun loadOrder(center: Int, last: Int, wholeVideo: Boolean = true, maxFrames: Int = FRAME_LIMITS.last()): List<Int> {
+        val step = prefetchStep(last, maxFrames)
         return (0..last).filter { abs(it - center) <= SIDE_FRAMES + 2 || wholeVideo && it % step == 0 }.sortedWith(compareBy({
             if (abs(it - center) <= SIDE_FRAMES + 2) 0
             else MAX_ZOOM.toInt() / (if (it == 0) MAX_ZOOM.toInt() else minOf(Integer.lowestOneBit(it), MAX_ZOOM.toInt()))

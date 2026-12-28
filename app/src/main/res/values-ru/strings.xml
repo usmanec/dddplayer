@@ -735,4 +735,17 @@
     <string name="track_number">Дорожка %1$d</string>
     <string name="storage_permission_denied">Нет доступа к хранилищу. Некоторые файлы могут не открыться.</string>
     <string name="update_no_changelog">Список изменений не предоставлен.</string>
+
+    <!-- Memory -->
+    <string name="settings_cat_memory">Память</string>
+    <string name="pref_memory_now">Занято сейчас</string>
+    <string name="pref_memory_now_desc">Сколько занимает сам плеер. На устройстве свободно %1$d из %2$d МБ. Нажмите, чтобы обновить</string>
+    <string name="pref_memory_buffer_desc">Больше всего памяти занимает видео из сети. Меньший буфер её освобождает, но при слабом интернете видео будет чаще останавливаться</string>
+    <string name="pref_memory_preview_desc">Кадры для перемотки хранятся в памяти. Если выключить, они ничего не занимают</string>
+    <string name="pref_preview_memory">Память для превью</string>
+    <string name="pref_preview_memory_desc">Чем меньше памяти, тем меньше кадров готово заранее, а дальние придётся загружать заново</string>
+    <string name="pref_preview_background">Хранить превью в фоне</string>
+    <string name="pref_preview_background_desc">Пока вы в другом приложении или в настройках, кадры остаются в памяти и готовы сразу после возвращения</string>
+    <string name="memory_up_to_mb">до %d МБ</string>
+    <string name="memory_auto_up_to_mb">Авто, до %d МБ</string>
 </resources>
