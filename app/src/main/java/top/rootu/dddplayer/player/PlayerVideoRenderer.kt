@@ -279,8 +279,8 @@ class PlayerVideoRenderer(
     private companion object {
         const val LATE_US = 60_000L
 
-        /** Столько ключевой кадр идет от очереди до экрана */
-        const val DECODE_AHEAD_US = 150_000L
+        /** Столько ключевой кадр идет от очереди до экрана: перед ним в декодере еще около десятка (замер на S905X4) */
+        const val DECODE_AHEAD_US = 300_000L
         const val HISILICON_DECODER_PREFIX = "OMX.hisi."
     }
 }
