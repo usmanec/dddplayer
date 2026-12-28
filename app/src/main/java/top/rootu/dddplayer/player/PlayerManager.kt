@@ -214,6 +214,8 @@ class PlayerManager(
     var onMetadataAvailable: (() -> Unit)? = null
     var onPlayerCreated: ((ExoPlayer) -> Unit)? = null
     var onVideoFormatChanged: ((Format) -> Unit)? = null
+    /** Whether [onKeyframeLoaded] has a use for keyframes now. Called on the loading threads. */
+    var isKeyframeWanted: () -> Boolean = { true }
     /** A keyframe the player has loaded for itself, with the address of its video. Called on the loading threads. */
     var onKeyframeLoaded: ((android.net.Uri, Keyframe) -> Unit)? = null
     var onAudioOutputFormatChanged: ((String) -> Unit)? = null
@@ -435,7 +437,7 @@ class PlayerManager(
     // Files of the device give previews without any network
     private fun keyframeListener(uri: android.net.Uri?): KeyframeListener? {
         if (uri == null || !settingsRepo.isSeekPreviewEnabled() || !SeekPreviewLogic.isOnline(uri.scheme)) return null
-        return KeyframeListener { onKeyframeLoaded?.invoke(uri, it) }
+        return KeyframeListener({ onKeyframeLoaded?.invoke(uri, it) }, { isKeyframeWanted() })
     }
 
     private fun wrapDovi(extractors: Array<Extractor>): Array<Extractor> {

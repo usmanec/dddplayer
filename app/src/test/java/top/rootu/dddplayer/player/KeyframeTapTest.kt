@@ -7,6 +7,7 @@ import androidx.media3.common.util.ParsableByteArray
 import androidx.media3.extractor.TrackOutput
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -124,5 +125,38 @@ class KeyframeTapTest {
         tap.write(Bytes(next.copyOfRange(200, 300)), 100)
         tap.sampleMetadata(1, C.BUFFER_FLAG_KEY_FRAME, next.size, 0, null)
         assertArrayEquals(next, taken.single().data)
+    }
+
+    @Test
+    fun `side data and live streams give no keyframes, the player still gets everything`() {
+        val buffer = Buffer()
+        val taken = mutableListOf<Keyframe>()
+        var isLive = false
+        val tap = KeyframeTap(buffer, KeyframeListener(taken::add) { !isLive })
+        tap.format(video)
+        val frame = bytes(300, 1)
+        tap.write(Bytes(frame), 300)
+        tap.sampleMetadata(0, C.BUFFER_FLAG_KEY_FRAME or C.BUFFER_FLAG_HAS_SUPPLEMENTAL_DATA, 300, 0, null)
+        // Live is known in the middle of a frame
+        tap.write(Bytes(frame), 100)
+        isLive = true
+        tap.write(Bytes(frame), 200)
+        tap.sampleMetadata(1, C.BUFFER_FLAG_KEY_FRAME, 300, 0, null)
+        isLive = false
+        val next = bytes(300, 2)
+        tap.write(Bytes(next), 300)
+        tap.sampleMetadata(2, C.BUFFER_FLAG_KEY_FRAME, 300, 0, null)
+        assertEquals(900, buffer.bytes.size)
+        assertArrayEquals(next, taken.single().data)
+    }
+
+    @Test
+    fun `a stream without a format does not fill the memory`() {
+        val taken = mutableListOf<Keyframe>()
+        val tap = KeyframeTap(Buffer(), KeyframeListener(taken::add))
+        val piece = ByteArray(1024 * 1024)
+        repeat(30) { tap.write(Bytes(piece), piece.size) }
+        val samples = KeyframeTap::class.java.getDeclaredField("samples").apply { isAccessible = true }.get(tap) as SampleBuffer
+        assertTrue("${samples.size}", samples.size <= 9 * 1024 * 1024)
     }
 }

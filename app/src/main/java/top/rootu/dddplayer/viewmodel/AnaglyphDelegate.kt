@@ -108,7 +108,6 @@ class AnaglyphDelegate(private val repository: SettingsRepository) {
 
     // Setters for modification from ViewModel
     fun setVrK1(value: Float) { _vrK1.value = value }
-    fun setVrK2(value: Float) { _vrK2.value = value }
     fun setVrScale(value: Float) { _vrScale.value = value }
     fun setCustomHueL(value: Int) { _customHueOffsetL.value = value }
     fun setCustomHueR(value: Int) { _customHueOffsetR.value = value }

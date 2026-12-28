@@ -345,7 +345,7 @@
 
     <!-- VR Config -->
     <string name="vr_config_title">VR Setup</string>
-    <string name="vr_config_success">Cardboard profile applied successfully!\n\nK1: %1$.3f\nK2: %2$.3f</string>
+    <string name="vr_config_success">Apply this Cardboard profile?\n\nK1: %1$.3f\nK2: %2$.3f</string>
     <string name="vr_config_error">Error reading Cardboard profile.</string>
     <string name="pref_remember_audio">Remember audio track</string>
     <string name="pref_dv_mode_desc">How to play Dolby Vision. Dolby Vision: with the DV decoder. Auto: DV if the screen and decoder support it, otherwise HDR10/HLG. HDR10/HLG: only the base layer, helps with a black screen (often Profile 7). Dolby Vision (P7 → P8.1): Profile 7 films (UHD Blu-ray remuxes) are converted to Profile 8.1 and play in DV on devices without Profile 7 support.</string>

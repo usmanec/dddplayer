@@ -62,7 +62,7 @@ class ChapterLoader {
         val started = SystemClock.elapsedRealtime()
         val first = read(url, isHttp, headers, 0, HEAD_BYTES)
         if (first == null || first.bytes.isEmpty()) {
-            Log.d(TAG, "no header for $url")
+            Log.d(TAG, "no header")
             return emptyList()
         }
 

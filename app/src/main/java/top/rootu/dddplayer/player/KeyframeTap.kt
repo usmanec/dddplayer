@@ -22,7 +22,11 @@ import java.io.EOFException
 import kotlin.math.abs
 
 /** Is given the video samples of one video that the player loads for itself, on its loading thread. */
-class KeyframeListener(private val onKeyframe: (Keyframe) -> Unit) {
+class KeyframeListener(
+    private val onKeyframe: (Keyframe) -> Unit,
+    /** Live streams have no previews: nothing to copy */
+    val isWanted: () -> Boolean = { true }
+) {
     private var lastUs = C.TIME_UNSET
     private var isRun = false
 
@@ -89,12 +93,19 @@ class KeyframeTap(private val delegate: TrackOutput, private val listener: Keyfr
     override fun sampleMetadata(timeUs: Long, flags: Int, size: Int, offset: Int, cryptoData: TrackOutput.CryptoData?) {
         delegate.sampleMetadata(timeUs, flags, size, offset, cryptoData)
         val format = format ?: return
-        val isWanted = flags and C.BUFFER_FLAG_KEY_FRAME != 0 && cryptoData == null && size <= MAX_FRAME_BYTES
+        // Side data (HDR10+ in WebM) stands around the frame itself: the decoder would not understand it
+        val isWanted = flags and C.BUFFER_FLAG_KEY_FRAME != 0 && flags and C.BUFFER_FLAG_HAS_SUPPLEMENTAL_DATA == 0 &&
+            cryptoData == null && size <= MAX_FRAME_BYTES
         val data = orGiveUp { samples?.take(size, offset, isWanted) }
         listener.onSample(timeUs, data?.let { Keyframe(format, it, timeUs) })
     }
 
-    private fun reserved(length: Int): SampleBuffer? = orGiveUp { samples?.also { it.reserve(length) } }
+    private fun reserved(length: Int): SampleBuffer? = orGiveUp {
+        samples?.also {
+            // A broken stream may never get its format, and then nothing is taken out
+            if (!listener.isWanted() || it.size > 2 * MAX_FRAME_BYTES) it.clear()
+        }?.takeIf { listener.isWanted() }?.also { it.reserve(length) }
+    }
 
     /** The memory is needed for the video itself. */
     private fun <T> orGiveUp(block: () -> T?): T? = try {

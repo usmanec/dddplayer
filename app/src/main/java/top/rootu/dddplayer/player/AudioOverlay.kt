@@ -174,7 +174,7 @@ class AudioOverlay(
                     response.body.string()
                 }
             } catch (e: Exception) {
-                Log.w(TAG, "skip-times failed: $url", e)
+                Log.w(TAG, "skip-times failed", e)
                 return@launch
             }
 

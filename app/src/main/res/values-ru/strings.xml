@@ -343,7 +343,7 @@
     <!-- VR Config Activity                                   -->
     <!-- ==================================================== -->
     <string name="vr_config_title">Настройка VR</string>
-    <string name="vr_config_success">Профиль Cardboard успешно применен!\n\nK1: %1$.3f\nK2: %2$.3f</string>
+    <string name="vr_config_success">Применить этот профиль Cardboard?\n\nK1: %1$.3f\nK2: %2$.3f</string>
     <string name="vr_config_error">Ошибка чтения профиля Cardboard.</string>
     <string name="pref_app_language_desc">Изменить язык приложения. Изменение требует перезапуск приложения.</string>
 

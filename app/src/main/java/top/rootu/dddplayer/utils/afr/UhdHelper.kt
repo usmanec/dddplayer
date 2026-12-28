@@ -53,10 +53,6 @@ class UhdHelper(private val mContext: Context) {
         private const val INTERSTITIAL_FADED_BROADCAST_MSG = 4
         private const val INTERSTITIAL_TIMEOUT_MSG = 5
 
-        fun toResolution(mode: Mode?): String? {
-            return mode?.let { "${it.physicalWidth}x${it.physicalHeight}@${it.refreshRate}" }
-        }
-
         fun getCurrentMode(context: Context): Mode? {
             val dm = context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
             val display = dm.getDisplay(Display.DEFAULT_DISPLAY) ?: return null

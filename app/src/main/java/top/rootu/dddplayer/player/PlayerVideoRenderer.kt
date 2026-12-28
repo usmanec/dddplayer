@@ -1,7 +1,6 @@
 package top.rootu.dddplayer.player
 
 import android.os.SystemClock
-import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
@@ -83,9 +82,7 @@ class PlayerVideoRenderer(
     private val decodeBudget = HighSpeedFrameLogic.DecodeBudget()
     private val frameRateEstimator = HighSpeedFrameLogic.FrameRateEstimator()
     private var lastShownPtsUs: Long? = null
-    private var lateUs = 0L
-    private var afterSkip = false
-    private var skippedToUs = C.TIME_UNSET
+    private val catchUp = HighSpeedFrameLogic.CatchUp()
     private var hevcMaxTemporalId = 0
 
     /** В видео встретились кадры, которые можно не декодировать */
@@ -98,11 +95,7 @@ class PlayerVideoRenderer(
         val format = codecInputFormat
         val data = buffer.data
         frameRateEstimator.onInput(buffer.timeUs)
-        if (buffer.isKeyFrame) {
-            skippedToUs = if (afterSkip) buffer.timeUs else C.TIME_UNSET
-            afterSkip = false
-        }
-        if (skippedToUs != C.TIME_UNSET && buffer.timeUs < skippedToUs) {
+        if (catchUp.shouldDiscard(buffer.timeUs, buffer.isKeyFrame)) {
             buffer.clear()
             decoderCounters.skippedInputBufferCount++
             return true
@@ -203,7 +196,7 @@ class PlayerVideoRenderer(
         )
         if (processed) {
             lastShownPtsUs = bufferPresentationTimeUs
-            lateUs = positionUs - bufferPresentationTimeUs
+            catchUp.onShown(positionUs - bufferPresentationTimeUs)
         }
         if (!isDecodeOnlyBuffer && decoderCounters.skippedOutputBufferCount > skippedBefore) {
             showGrid.onSameRefresh(bufferPresentationTimeUs, playbackSpeed, capFps, frameRate())
@@ -211,25 +204,16 @@ class PlayerVideoRenderer(
         return processed
     }
 
-    // Декодер не успевает и опорные кадры: лучше показать с опозданием, а догонять перед ключевыми, см. render
+    // Декодер не успевает и опорные кадры: лучше показать с опозданием, а догонять перед ключевыми, см. CatchUp
     override fun shouldDropOutputBuffer(earlyUs: Long, elapsedRealtimeUs: Long, isLastBuffer: Boolean): Boolean =
         !dropDetector.onlyReferences && super.shouldDropOutputBuffer(earlyUs, elapsedRealtimeUs, isLastBuffer)
 
     override fun shouldDropBuffersToKeyframe(earlyUs: Long, elapsedRealtimeUs: Long, isLastBuffer: Boolean): Boolean =
         !dropDetector.onlyReferences && super.shouldDropBuffersToKeyframe(earlyUs, elapsedRealtimeUs, isLastBuffer)
 
-    /**
-     * Отстали, а ключевой кадр вот-вот должен быть на экране: пропускаем хвост перед ним и дальше идем вовремя.
-     * Media3 делает это сам, но поздно (отстав на 500 мс и уже пройдя ключевой) и со сбросом декодера, что стоит еще кадров.
-     */
     override fun render(positionUs: Long, elapsedRealtimeUs: Long) {
-        if (dropDetector.onlyReferences && state == STATE_STARTED && lateUs > LATE_US * playbackSpeed) {
-            val dueUs = positionUs + (DECODE_AHEAD_US * playbackSpeed).toLong()
-            if (skipSource(dueUs) > 0) {
-                // Кадры, что показываются раньше этого ключевого, ссылаются на пропущенные
-                afterSkip = true
-                lateUs = 0
-            }
+        if (dropDetector.onlyReferences && state == STATE_STARTED) {
+            catchUp.targetUs(positionUs, playbackSpeed)?.let { if (skipSource(it) > 0) catchUp.onSkipped() }
         }
         super.render(positionUs, elapsedRealtimeUs)
     }
@@ -244,6 +228,7 @@ class PlayerVideoRenderer(
             (old.width != new.width || old.height != new.height || old.sampleMimeType != new.sampleMimeType || old.frameRate != new.frameRate)
         ) {
             dropDetector.reset(SystemClock.elapsedRealtime())
+            hevcMaxTemporalId = 0
         }
         return evaluation
     }
@@ -251,16 +236,14 @@ class PlayerVideoRenderer(
     override fun onPositionReset(positionUs: Long, joining: Boolean, sampleStreamWasReset: Boolean) {
         super.onPositionReset(positionUs, joining, sampleStreamWasReset)
         dropDetector.onPositionReset(SystemClock.elapsedRealtime())
-        lateUs = 0
-        afterSkip = false
-        skippedToUs = C.TIME_UNSET
+        catchUp.reset()
         av1Parser.reset()
         hasNonReference = false
         showGrid.reset()
     }
 
     /** В MKV частота кадров часто не указана - тогда по меткам. */
-    private fun frameRate(): Float = codecInputFormat?.frameRate?.takeIf { it > 0 } ?: frameRateEstimator.fps
+    private fun frameRate(): Float = codecInputFormat?.frameRate?.takeIf { it > 0 && it < 1000 } ?: frameRateEstimator.fps
 
     private fun capFps(): Float = when {
         speedFps == SettingsRepository.SPEED_FPS_AUTO ->
@@ -277,10 +260,6 @@ class PlayerVideoRenderer(
         name.startsWith(HISILICON_DECODER_PREFIX) || super.codecNeedsSetOutputSurfaceWorkaround(name)
 
     private companion object {
-        const val LATE_US = 60_000L
-
-        /** Столько ключевой кадр идет от очереди до экрана: перед ним в декодере еще около десятка (замер на S905X4) */
-        const val DECODE_AHEAD_US = 300_000L
         const val HISILICON_DECODER_PREFIX = "OMX.hisi."
     }
 }

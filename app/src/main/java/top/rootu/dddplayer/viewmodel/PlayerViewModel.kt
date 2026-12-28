@@ -155,6 +155,7 @@ const val DELAY_MENU_ITEM = "delay"
 
 // Как часто обновлять скорость и прогресс раздачи на экране
 private const val TORRENT_STATS_INTERVAL_MS = 1000L
+private const val POSITION_SAVE_MS = 30_000L
 // Доля нового замера скорости в среднем (раз в секунду)
 private const val TORRENT_SPEED_SMOOTHING = 0.3
 // Сторож зависшей загрузки: сколько ждать роста буфера и сколько раз переподключаться подряд
@@ -397,6 +398,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     // Extra subtitles shown together with the main one (long press in the menu); "Off" resets them
     private var extraSubtitles = listOf<TrackOption>()
     private var backupSettings: VideoSettings? = null
+    private var isSettingsPanelOpen = false
     private var isSettingsLoadedFromDb = false
     private var currentUri: String? = null
     private var lastVideoSize: VideoSize? = null
@@ -556,6 +558,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 updateBufferInfo(p)
                 updateTorrentStats(p)
                 prefetchSeekPreview(p)
+                savePositionSometimes(p)
 
                 // Если AFR еще не сработал, проверяем формат
                 if (!afrAppliedForCurrentItem) {
@@ -566,6 +569,26 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 }
             }
             handler.postDelayed(this, 200)
+        }
+    }
+
+    private var positionSavedAtMs = 0L
+    private var positionSavedUri: String? = null
+
+    /**
+     * Падение или выключенное питание не должны стоить всего просмотренного. Отсчет - от начала воспроизведения этого
+     * видео: сразу после перехода его прежняя позиция еще не прочитана из базы, и ноль затер бы ее.
+     */
+    private fun savePositionSometimes(p: ExoPlayer) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        val uri = currentUri
+        // В открытой панели настроек значения еще не подтверждены
+        if (!p.isPlaying || p.isCurrentMediaItemLive || isSettingsPanelOpen || uri != positionSavedUri) {
+            positionSavedUri = uri
+            positionSavedAtMs = now
+        } else if (now - positionSavedAtMs >= POSITION_SAVE_MS) {
+            positionSavedAtMs = now
+            savePosition()
         }
     }
 
@@ -695,6 +718,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             _isPlaying.value = isPlaying
+            if (isPlaying) positionSavedUri = null // отсчет заново, см. savePositionSometimes
             updateProgressUpdaterState()
         }
 
@@ -785,6 +809,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         anaglyphDelegate.loadCustomSettings(_anaglyphType.value!!)
 
         playerManager = PlayerManager(application, playerListener)
+        playerManager.isKeyframeWanted = { _isLive.value != true }
         playerManager.onKeyframeLoaded = { uri, keyframe -> if (_isLive.value != true) seekPreviewLoaderLazy.value.offer(uri, keyframe) }
 
         // Подписываемся на создание нового плеера
@@ -2153,10 +2178,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         )
     }
 
-    fun saveCurrentSettings() {
-        if (currentUri?.let { TorrentLogic.isMagnet(it) } == true) return // a lazy item not opened yet: nothing of its own to save
-        val uri = settingsKeyFor(currentPlaylistItem(), currentUri) ?: return
-        val p = player ?: return
+    /** История и строка этого видео в базе. @return сохраненное или null, если сохранять нечего */
+    private fun savePosition(): VideoSettings? {
+        if (currentUri?.let { TorrentLogic.isMagnet(it) } == true) return null // a lazy item not opened yet: nothing of its own to save
+        val uri = settingsKeyFor(currentPlaylistItem(), currentUri) ?: return null
+        val p = player ?: return null
         updateWatchHistory()
 
         val positionToSave = if (p.isCurrentMediaItemLive) 0L else p.currentPosition
@@ -2175,6 +2201,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             subtitleTrackId = subId
         )
         viewModelScope.launch { repository.saveVideoSettings(settings) }
+        return settings
+    }
+
+    fun saveCurrentSettings() {
+        isSettingsPanelOpen = false
+        val settings = savePosition() ?: return
 
         // Выбранную вручную дорожку учитываем в статистике для других видео: один раз на видео
         // и итоговый выбор, а не каждую дорожку при переборе в OSD
@@ -2195,6 +2227,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun prepareSettingsPanel() {
+        isSettingsPanelOpen = true
         // Создаем копию текущих настроек для отката
         backupSettings = VideoSettings(
             "", 0, _inputType.value!!, _outputMode.value!!,
@@ -2206,6 +2239,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun restoreSettings() {
+        isSettingsPanelOpen = false
         setAudioDelay(backupAudioDelayMs)
         setSubtitleDelay(backupSubtitleDelayMs)
         backupSettings?.let { applySettings(it) }

@@ -65,7 +65,7 @@
 
 ### Network
 
-- One `OkHttpClient`: redirects, connection retry, 60 s timeouts.
+- One `OkHttpClient`: redirects, connection retry, 60 s timeouts (120 s for reading).
 - **TLS trust-all and `hostnameVerifier { true }` are intentional.** On old Android the root
   certificates are outdated, and opening the video matters more than verifying the certificate. Do not change this.
 - An application interceptor records the HLS, DASH or SmoothStreaming MIME type by Content-Type and the final URL

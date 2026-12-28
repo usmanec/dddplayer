@@ -441,9 +441,8 @@ object TorrentEngine {
             val piece = pieceAt(position)
             synchronized(wanted) {
                 if (!isUrgent && !hasPieces(Priority.LOW)) return false
-                if (isUrgent && isAlone && torrent.previewPieces.any { (other, want) ->
-                        other != piece && other != instead?.let(::pieceAt) && want.priority != Priority.LOW
-                    }) return null
+                val urgent = torrent.previewPieces.filterValues { it.priority != Priority.LOW }.keys
+                if (isUrgent && isAlone && TorrentLogic.mustWait(piece, instead?.let(::pieceAt), urgent)) return null
                 // Neighbouring frames are often in the same piece
                 val want = torrent.previewPieces.getOrPut(piece) { PreviewWant() }
                 want.count++
@@ -462,10 +461,10 @@ object TorrentEngine {
             synchronized(wanted) {
                 val want = torrent.previewPieces[piece] ?: return
                 val wasFirst = want.priority == Priority.TOP_PRIORITY
-                val priority = when {
-                    !isUrgent -> Priority.LOW
-                    hasPieces(if (wasFirst) Priority.TOP_PRIORITY else Priority.DEFAULT) -> Priority.TOP_PRIORITY
-                    else -> Priority.DEFAULT
+                val priority = when (TorrentLogic.previewTurn(isUrgent, wasFirst) { hasPieces(if (it) Priority.TOP_PRIORITY else Priority.DEFAULT) }) {
+                    TorrentLogic.PreviewTurn.LAST -> Priority.LOW
+                    TorrentLogic.PreviewTurn.FIRST -> Priority.TOP_PRIORITY
+                    TorrentLogic.PreviewTurn.AFTER_PLAYER -> Priority.DEFAULT
                 }
                 if (priority == want.priority) return
                 want.priority = priority

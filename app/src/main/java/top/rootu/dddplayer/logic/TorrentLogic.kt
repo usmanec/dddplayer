@@ -285,4 +285,21 @@ object TorrentLogic {
         }
         return minOf(at, end) - start
     }
+
+    /** Очередь части раздачи, нужной превью, среди частей плеера. */
+    enum class PreviewTurn { LAST, AFTER_PLAYER, FIRST }
+
+    /**
+     * Пользователь смотрит на превью ([isUrgent]) - часть идет вперед плеера, пока у него есть запас, и сразу назад, когда
+     * он остался без части, которую читает ([wasFirst] - она уже впереди).
+     * @param playerHas скачано ли у плеера нужное: true - только самое срочное, false - весь запас
+     */
+    fun previewTurn(isUrgent: Boolean, wasFirst: Boolean, playerHas: (onlyUrgent: Boolean) -> Boolean): PreviewTurn = when {
+        !isUrgent -> PreviewTurn.LAST
+        playerHas(wasFirst) -> PreviewTurn.FIRST
+        else -> PreviewTurn.AFTER_PLAYER
+    }
+
+    /** Срочная часть для превью качается одна: ждет, пока есть другая срочная, кроме той, место которой занимает ([instead]). */
+    fun mustWait(piece: Int, instead: Int?, urgent: Set<Int>): Boolean = urgent.any { it != piece && it != instead }
 }

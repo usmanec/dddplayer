@@ -333,4 +333,34 @@ class HighSpeedFrameLogicTest {
         assertEquals((2 shl 8) or 1, tsaHeader)
         assertTrue(HighSpeedFrameLogic.isNonReferenceHevc(tsaHeader, 1))
     }
+
+    @Test
+    fun `catches up before a keyframe that is due and only when late`() {
+        val catchUp = HighSpeedFrameLogic.CatchUp()
+        assertEquals(null, catchUp.targetUs(10_000_000, 2f))
+        catchUp.onShown(100_000) // на 2x это 50 мс
+        assertEquals(null, catchUp.targetUs(10_000_000, 2f))
+        catchUp.onShown(130_000)
+        assertEquals(10_600_000L, catchUp.targetUs(10_000_000, 2f))
+        catchUp.onSkipped()
+        assertEquals(null, catchUp.targetUs(10_000_000, 2f))
+    }
+
+    @Test
+    fun `after a skip only frames shown before the keyframe are discarded`() {
+        val catchUp = HighSpeedFrameLogic.CatchUp()
+        assertFalse(catchUp.shouldDiscard(100, true))
+        assertFalse(catchUp.shouldDiscard(50, false)) // ведущие кадры без пропуска целы
+        catchUp.onSkipped()
+        assertFalse(catchUp.shouldDiscard(500, true))
+        assertTrue(catchUp.shouldDiscard(450, false))
+        assertFalse(catchUp.shouldDiscard(550, false))
+        // Следующий ключевой снимает границу, даже если метки пошли назад
+        assertFalse(catchUp.shouldDiscard(300, true))
+        assertFalse(catchUp.shouldDiscard(350, false))
+        catchUp.onSkipped()
+        catchUp.reset()
+        assertFalse(catchUp.shouldDiscard(600, true))
+        assertFalse(catchUp.shouldDiscard(550, false))
+    }
 }

@@ -313,7 +313,7 @@
 
     <!-- VR Config -->
     <string name="vr_config_title">Налаштування VR</string>
-    <string name="vr_config_success">Профіль Cardboard успішно застосовано!\n\nK1: %1$.3f\nK2: %2$.3f</string>
+    <string name="vr_config_success">Застосувати цей профіль Cardboard?\n\nK1: %1$.3f\nK2: %2$.3f</string>
     <string name="vr_config_error">Помилка читання профілю Cardboard.</string>
     <string name="pref_app_language_desc">Змінити мову програми. Зміна вимагає перезапуску програми.</string>
     <string name="pref_remember_audio">Запам’ятовувати аудіодоріжку</string>

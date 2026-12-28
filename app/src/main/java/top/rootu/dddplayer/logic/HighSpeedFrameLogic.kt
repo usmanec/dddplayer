@@ -125,6 +125,54 @@ object HighSpeedFrameLogic {
     }
 
     /**
+     * Догоняет звук, когда декодер не успевает и опорные кадры: отстали, а ключевой кадр вот-вот должен быть на экране -
+     * пропускаем хвост перед ним. Media3 делает это сам, но поздно (отстав на 500 мс и уже пройдя ключевой) и со сбросом
+     * декодера, что стоит еще кадров.
+     */
+    class CatchUp {
+        private var lateUs = 0L
+        private var skipped = false
+        private var discardBeforeUs: Long? = null
+
+        fun reset() {
+            lateUs = 0
+            skipped = false
+            discardBeforeUs = null
+        }
+
+        /** Показан кадр, опоздавший на [lateUs] (по меткам видео). */
+        fun onShown(lateUs: Long) {
+            this.lateUs = lateUs
+        }
+
+        /** До какого места видео искать ключевой кадр, null - не отстали. */
+        fun targetUs(positionUs: Long, speed: Float): Long? =
+            if (lateUs > LATE_US * speed) positionUs + (DECODE_AHEAD_US * speed).toLong() else null
+
+        /** Очередь перешла к ключевому кадру. */
+        fun onSkipped() {
+            skipped = true
+            lateUs = 0
+        }
+
+        /** Кадр не декодировать: он показывается раньше ключевого, к которому перешли, и ссылается на пропущенные. */
+        fun shouldDiscard(ptsUs: Long, isKeyFrame: Boolean): Boolean {
+            if (isKeyFrame) {
+                discardBeforeUs = ptsUs.takeIf { skipped }
+                skipped = false
+            }
+            return discardBeforeUs?.let { ptsUs < it } == true
+        }
+
+        private companion object {
+            const val LATE_US = 60_000L
+
+            /** Столько ключевой кадр идет от очереди до экрана: перед ним в декодере еще около десятка (замер на S905X4) */
+            const val DECODE_AHEAD_US = 300_000L
+        }
+    }
+
+    /**
      * Ступень ограничения. На ускорении сразу 60: экран 60 Гц больше не покажет, а декодеру легче; на 1x и
      * медленнее сначала без ограничения. Ниже - каждый второй кадр, третий и так далее, но не реже [MIN_FPS]: такой
      * показ ровный, а 45 из 60 дергались бы. Фильмы 24-30 к/с на 1x поэтому не трогаем. Частота неизвестна -

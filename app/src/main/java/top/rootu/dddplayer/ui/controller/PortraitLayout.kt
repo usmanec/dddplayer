@@ -78,10 +78,6 @@ class PortraitLayout(private val ui: PlayerUiController, private val chosenButto
         topToTop = ConstraintLayout.LayoutParams.UNSET; topToBottom = ConstraintLayout.LayoutParams.UNSET; bottomToTop = ConstraintLayout.LayoutParams.UNSET; bottomToBottom = ConstraintLayout.LayoutParams.UNSET
     }
 
-    private fun ConstraintLayout.LayoutParams.clearHorizontal() {
-        startToStart = ConstraintLayout.LayoutParams.UNSET; startToEnd = ConstraintLayout.LayoutParams.UNSET; endToStart = ConstraintLayout.LayoutParams.UNSET; endToEnd = ConstraintLayout.LayoutParams.UNSET
-    }
-
     /**
      * Как у VLC на телефоне: сверху только [назад] и название в одну строку. Постер, бейджи дорожек и часы
      * в узкой панели только мешают, дорожки видны в меню шестеренки.

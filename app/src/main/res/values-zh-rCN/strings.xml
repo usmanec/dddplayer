@@ -327,7 +327,7 @@
 
     <!-- VR 配置 -->
     <string name="vr_config_title">VR 设置</string>
-    <string name="vr_config_success">Cardboard 配置文件已成功应用！\n\nK1: %1$.3f\nK2: %2$.3f</string>
+    <string name="vr_config_success">要应用此 Cardboard 配置文件吗？\n\nK1: %1$.3f\nK2: %2$.3f</string>
     <string name="vr_config_error">读取 Cardboard 配置文件时出错。</string>
     <string name="pref_app_language_desc">切换应用语言。此更改需要重启应用。</string>
     <string name="pref_remember_audio">记住音轨</string>
