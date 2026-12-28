@@ -43,10 +43,15 @@ Room records older than 30 days are deleted when a playlist is loaded (`cleanupO
 | `pause_dim_level` | 60 | Dimming on pause, % |
 | `seek_step_ms` | 5000 | Seek step for one ←/→ press, ms: 500 (0.5 s), then 1000…60000 |
 | `seek_preview` | false | Film strip of frames around the seek target, see "Seek previews" in playback.md |
+| `seek_preview_style` | 0 | Look of the preview: 0 a single frame, 1 a frame with two neighbours, 2 a film strip. Read each time it appears |
+| `seek_preview_frames` | 200 | How many preview pictures are kept in memory: 50, 100 or 200 (180 KB each). "Memory" section |
+| `seek_preview_background` | true | Keep the preview pictures while the player is not on the screen. "Memory" section, which also repeats the buffer size and the preview switches |
+| `seek_preview_online` | false | Separate loading of frames for online video. Shown and works only together with `seek_preview` |
+| `seek_preview_alloha` | false | Experimental: a few frames of Alloha after the seek has stopped. Shown and works only together with `seek_preview` |
 | `seek_confirm` | false | Remote: ←/→ only choose the moment, OK goes there, Back cancels; without an answer the seek is dropped after 15 s |
 | `global_resize_mode`, `video_zoom_scale`, `remember_zoom` | 0 (FIT), 115, false | Scale |
 | `video_decoder_priority` | same as `decoder_priority` if it was changed, otherwise `EXTENSION_RENDERER_MODE_ON` (HW+) | Priority of the built-in AV1 (dav1d) over the device's decoders, "Video" section |
-| `speed_fps` | `SPEED_FPS_AUTO` (0) | "Frame rate when sped up", "Video" section: 0 "Auto", -1 "Off" or a 60/45/30/24 limit. A fixed limit applies at any speed, Auto only above 1x. The 60 limit does not change the picture on a 60 Hz screen but spares the decoder the frames that would be thrown away anyway. Auto: `HighSpeedFrameLogic.DropDetector` starts at 60, lowers the limit 45 → 30 → 24 when the player drops frames and probes back up (no higher than 60). Extra non-reference H.264, HEVC ("_N" pictures on the top temporal layer) and AV1 (`Av1SampleDependencyParser`) frames are not decoded |
+| `speed_fps` | `SPEED_FPS_AUTO` (0) | "Frame rate limit", "Video" section: 0 "Auto", -1 "Off" or a 60/45/30/24 limit. Applies at any speed. The 60 limit does not change the picture on a 60 Hz screen but spares the decoder the frames that would be thrown away anyway. Auto: `HighSpeedFrameLogic.DropDetector` starts at 60 above 1x and with no limit at 1x and slower; when the player keeps dropping frames for several seconds it shows every second frame, then every third and so on (60 fps at 2x: 60 → 40 → 30 → 24, at 1x: 30), never below 22 fps. If the decoder cannot cope even then, only reference frames are decoded, and the video catches up with the sound before keyframes by skipping the last frames before them. Then it probes back up. The step on which the decoder recovered from a collapse is remembered, if that happened at two starts in a row, for such videos (`frame_step <format> <size> <fps>`), and the next one starts from it at once. Extra non-reference H.264, HEVC ("_N" pictures on the top temporal layer) and AV1 (`Av1SampleDependencyParser`) frames are not decoded |
 | `audio_decoder_priority` | same as `decoder_priority` if it was changed, otherwise `EXTENSION_RENDERER_MODE_PREFER` (SW) | Priority of the built-in FFmpeg over the device's decoders, "Audio" section |
 | `decoder_priority` | — | The former shared setting; only the default value for the two new ones |
 | `tunneling_enabled` | false | Tunneling |
@@ -100,7 +105,7 @@ several checkboxes (for example, the control panel buttons) — `ChoiceDialog.sh
 
 ## Player restart
 
-`getHardSettingsSignature()` includes the decoder priority, the frame rate when sped up, AV1 relief, the playback log, tunneling, DV→HEVC, downmix with the mixer
+`getHardSettingsSignature()` includes the decoder priority, the frame rate limit, AV1 relief, the playback log, tunneling, DV→HEVC, downmix with the mixer
 and the buffer. When the user returns from settings, `PlayerViewModel.checkSettingsAndRestart()` compares the
 signature with the previous one. If it changed, the player is recreated keeping the position, otherwise
 `applyLiveSettings()` is called (track languages, skip silence, volume).

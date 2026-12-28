@@ -2496,6 +2496,7 @@ class PlayerFragment : Fragment(), OnSurfaceReadyListener {
 
     override fun onResume() {
         super.onResume()
+        viewModel.wakeSeekPreview()
         // Обновляем настройку свайпа при возврате на экран
         val settingsRepo = SettingsRepository.getInstance(requireContext().applicationContext)
         swipeAction = settingsRepo.getHorizontalSwipeAction()
@@ -2553,7 +2554,7 @@ class PlayerFragment : Fragment(), OnSurfaceReadyListener {
 
     override fun onStop() {
         inputHandler.cancelPendingSeek()
-        viewModel.closeSeekPreview()
+        viewModel.restSeekPreview()
         viewModel.pauseDirectAudioRecovery()
         // Cancel delayed AFR resume when leaving the screen so playback does not start in background
         val pausedByAfr = afrPausedPlayback

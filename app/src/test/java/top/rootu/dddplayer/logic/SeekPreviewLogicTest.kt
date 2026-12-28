@@ -3,6 +3,7 @@ package top.rootu.dddplayer.logic
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import top.rootu.dddplayer.logic.SeekPreviewLogic.Loading
 
 class SeekPreviewLogicTest {
 
@@ -48,5 +49,68 @@ class SeekPreviewLogicTest {
         assertEquals(4, SeekPreviewLogic.stride(SeekPreviewLogic.zoom(35f)))
         assertEquals(32, SeekPreviewLogic.stride(SeekPreviewLogic.zoom(10_000f)))
         assertEquals(listOf(48, 52, 44, 56, 40, 60, 36), SeekPreviewLogic.window(center = 49, last = 100, stride = 4))
+    }
+
+    @Test
+    fun `online video is loaded for previews only by its switch, Alloha only by its own`() {
+        fun loading(scheme: String, path: String, online: Boolean = false, alloha: Boolean = false) =
+            SeekPreviewLogic.loading(scheme, path, online, alloha)
+        for (scheme in listOf("http", "HTTPS", "torbox", "torrent")) {
+            assertEquals(Loading.NONE, loading(scheme, "/v.mkv", alloha = true))
+            assertEquals(Loading.FULL, loading(scheme, "/v.mkv", online = true))
+        }
+        assertEquals(Loading.NONE, loading("http", "/play.m3u8", online = true))
+        assertEquals(Loading.GENTLE, loading("http", "/play.m3u8", alloha = true))
+        for (scheme in listOf("file", "content", "smb")) assertEquals(Loading.FULL, loading(scheme, "/v.mkv"))
+    }
+
+    @Test
+    fun `tiles get the nearest of the keyframes loaded in a row`() {
+        val grid = PreviewGrid<String>(5_000)
+        fun add(second: Double, name: String, follows: Boolean = true) = grid.add((second * 1_000_000).toLong(), name, follows)
+        assertEquals(listOf(0 to "a"), add(0.0, "a"))
+        assertEquals(emptyList<Any>(), add(4.0, "b"))
+        assertEquals(listOf(1 to "b"), add(8.0, "c"))
+        // Nothing between 8 and 21: 10 is nearer to c, 15 and 20 to d
+        assertEquals(listOf(2 to "c", 3 to "d", 4 to "d"), add(21.0, "d"))
+        // A seek forward and one back: nothing is made up in between
+        assertEquals(listOf(20 to "e"), add(101.0, "e", follows = false))
+        assertEquals(emptyList<Any>(), add(49.0, "f", follows = false))
+        assertEquals(listOf(10 to "f"), add(52.0, "g"))
+    }
+
+    @Test
+    fun `previews are made in advance only while the box copes easily`() {
+        fun play(fps: Int, pixels: Int, dropsPerSecond: (Int) -> Int = { 0 }): List<Boolean> {
+            val load = SeekPreviewLogic.PlayerLoad()
+            var decoded = 0f
+            var dropped = 0f
+            return (0 until 100).map { tick ->
+                decoded += fps / 5f
+                dropped += dropsPerSecond(tick / 5) / 5f
+                load.isBusy(tick * 200L, decoded.toInt(), dropped.toInt(), pixels)
+            }
+        }
+        val uhd = 3840 * 2160
+        val fullHd = 1920 * 1080
+        // Not known yet: busy
+        assertEquals(true, play(24, uhd).first())
+        assertEquals(false, play(24, uhd).drop(6).any { it })
+        assertEquals(false, play(48, uhd).drop(6).any { it })
+        assertEquals(false, play(60, fullHd).drop(6).any { it })
+        assertEquals(true, play(60, uhd).all { it })
+        // Drops at the start: 5 s of rest
+        val rough = play(24, uhd) { if (it < 3) 20 else 0 }
+        assertEquals(true, rough.take(5 * 7).all { it })
+        assertEquals(false, rough.drop(5 * 10).any { it })
+    }
+
+    @Test
+    fun `less memory means rarer frames in advance and room for those nearby`() {
+        for (limit in SeekPreviewLogic.FRAME_LIMITS) {
+            val order = SeekPreviewLogic.loadOrder(center = 1000, last = 2000, maxFrames = limit)
+            assertEquals("$limit: ${order.size}", true, order.size <= limit)
+            assertEquals(true, order.containsAll((995..1005).toList()))
+        }
     }
 }

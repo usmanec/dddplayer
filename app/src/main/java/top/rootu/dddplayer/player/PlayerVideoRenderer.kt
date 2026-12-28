@@ -5,6 +5,8 @@ import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.decoder.DecoderInputBuffer
+import androidx.media3.exoplayer.DecoderReuseEvaluation
+import androidx.media3.exoplayer.FormatHolder
 import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
 import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
@@ -24,7 +26,7 @@ import java.nio.ByteBuffer
  * - декодеры HiSilicon не умеют менять поверхность на ходу: после ухода в настройки (декодер переключен на
  *   временную поверхность) возврат на SurfaceView падал в setOutputSurface ("cannot change usage"),
  *   оверлей оставался зеленым. Для них декодер пересоздается при смене поверхности (штатный обход Media3);
- * - частота на экране ограничена: в авто (только на ускорении) - ступенями [HighSpeedFrameLogic.CAP_LEVELS], когда плеер
+ * - частота на экране ограничена: в авто - ступенями ([HighSpeedFrameLogic.DropDetector]), когда плеер
  *   начал терять кадры, или фиксированным пределом из настроек (он действует и на 1x);
  *   у H.264, HEVC и AV1 лишние неопорные кадры не декодируются (60 к/с на 2x лагало на слабых боксах),
  *   см. [HighSpeedFrameLogic].
@@ -36,7 +38,8 @@ class PlayerVideoRenderer(
     /** Предел частоты кадров из настроек: авто ([HighSpeedFrameLogic.DropDetector]), выкл или фиксированный предел */
     private val speedFps: Int,
     /** Декодеры, упавшие в ходе декодирования текущего видео (в отличие от configure, сам Media3 их не обходит) */
-    private val excludedDecoders: Set<String> = emptySet()
+    private val excludedDecoders: Set<String> = emptySet(),
+    private val settings: SettingsRepository
 ) : MediaCodecVideoRenderer(builder) {
 
     override fun supportsFormat(mediaCodecSelector: MediaCodecSelector, format: Format): Int =
@@ -74,11 +77,24 @@ class PlayerVideoRenderer(
         }
     }
 
-    private val dropDetector = HighSpeedFrameLogic.DropDetector()
+    private var videoFormat: Format? = null
+    private val dropDetector = HighSpeedFrameLogic.DropDetector(object : HighSpeedFrameLogic.LevelMemory {
+        override fun recall(kind: String, fps: Int): Int = settings.getFrameLevel("$kind $fps")
+        override fun remember(kind: String, fps: Int, level: Int) = settings.setFrameLevel("$kind $fps", level)
+    })
+
+    // Формат того, что сейчас в декодере: новый приходит раньше, чем доиграют кадры старого
+    private var kindFormat: Format? = null
+    private var kind: String? = null
+    private val showGrid = HighSpeedFrameLogic.ShowGrid()
     private val decodeBudget = HighSpeedFrameLogic.DecodeBudget()
-    private val frameRateEstimator = HighSpeedFrameLogic.FrameRateEstimator()
+    private var frameRateEstimator = HighSpeedFrameLogic.FrameRateEstimator()
     private var lastShownPtsUs: Long? = null
+    private val catchUp = HighSpeedFrameLogic.CatchUp()
     private var hevcMaxTemporalId = 0
+
+    /** В видео встретились кадры, которые можно не декодировать */
+    private var hasNonReference = false
     private val av1Parser = Av1SampleDependencyParser()
     private var av1KeepBytes = 0
 
@@ -87,14 +103,21 @@ class PlayerVideoRenderer(
         val format = codecInputFormat
         val data = buffer.data
         frameRateEstimator.onInput(buffer.timeUs)
-        // В MKV частота кадров часто не указана
-        val frameRate = format?.frameRate?.takeIf { it > 0 } ?: frameRateEstimator.fps
+        if (catchUp.shouldDiscard(buffer.timeUs, buffer.isKeyFrame)) {
+            buffer.clear()
+            decoderCounters.skippedInputBufferCount++
+            return true
+        }
         // Слои HEVC отслеживаем по всем кадрам: кадр "_N" неопорный только на верхнем слое
         val hevcHeader = if (format?.sampleMimeType == MimeTypes.VIDEO_H265 && data != null) {
             HighSpeedFrameLogic.hevcSliceHeader(data, data.position()).also {
                 if (it >= 0) hevcMaxTemporalId = maxOf(hevcMaxTemporalId, it and 0xFF)
             }
         } else -1
+        if (!hasNonReference && format != null && !buffer.isEncrypted && data != null) {
+            hasNonReference = format.sampleMimeType == MimeTypes.VIDEO_AV1 || isNonReference(format, data, hevcHeader)
+        }
+        val frameRate = frameRate()
         val capFps = capFps()
         av1KeepBytes = 0
         if (capFps > 0 && format != null && !buffer.isEncrypted && data != null &&
@@ -112,9 +135,12 @@ class PlayerVideoRenderer(
     private fun shouldSkipFrame(
         buffer: DecoderInputBuffer, format: Format, data: ByteBuffer, hevcHeader: Int, capFps: Float, frameRate: Float
     ): Boolean =
-        if (format.sampleMimeType != MimeTypes.VIDEO_AV1) {
-            !buffer.isKeyFrame && !HighSpeedFrameLogic.isOnShowGrid(buffer.timeUs, playbackSpeed, capFps, frameRate) &&
-                isNonReference(format, data, hevcHeader)
+        if (dropDetector.onlyReferences) {
+            !buffer.isKeyFrame && isNonReference(format, data, hevcHeader)
+        } else if (format.sampleMimeType != MimeTypes.VIDEO_AV1) {
+            val droppable = !buffer.isKeyFrame && isNonReference(format, data, hevcHeader)
+            if (!droppable) showGrid.onReference(buffer.timeUs, playbackSpeed, capFps, frameRate)
+            droppable && !showGrid.contains(buffer.timeUs, playbackSpeed, capFps, frameRate)
         } else {
             decodeBudget.shouldSkip(playbackSpeed, frameRate, capFps, buffer.isKeyFrame) {
                 isNonReference(format, data, hevcHeader)
@@ -166,28 +192,95 @@ class PlayerVideoRenderer(
     ): Boolean {
         val capFps = capFps()
         if (capFps > 0 && codec != null && !isDecodeOnlyBuffer && !isLastBuffer &&
-            HighSpeedFrameLogic.shouldSkipOutput(playbackSpeed, capFps, lastShownPtsUs, bufferPresentationTimeUs)
+            showGrid.shouldSkipOutput(playbackSpeed, capFps, frameRate(), lastShownPtsUs, bufferPresentationTimeUs)
         ) {
             skipOutputBuffer(codec, bufferIndex, bufferPresentationTimeUs)
             return true
         }
+        val skippedBefore = decoderCounters.skippedOutputBufferCount
         val processed = super.processOutputBuffer(
             positionUs, elapsedRealtimeUs, codec, buffer, bufferIndex, bufferFlags, sampleCount,
             bufferPresentationTimeUs, isDecodeOnlyBuffer, isLastBuffer, format
         )
-        if (processed) lastShownPtsUs = bufferPresentationTimeUs
+        if (processed) {
+            lastShownPtsUs = bufferPresentationTimeUs
+            catchUp.onShown(positionUs - bufferPresentationTimeUs)
+        }
+        if (!isDecodeOnlyBuffer && decoderCounters.skippedOutputBufferCount > skippedBefore) {
+            showGrid.onSameRefresh(bufferPresentationTimeUs, playbackSpeed, capFps, frameRate())
+        }
         return processed
+    }
+
+    // Декодер не успевает и опорные кадры: лучше показать с опозданием, а догонять перед ключевыми, см. CatchUp
+    override fun shouldDropOutputBuffer(earlyUs: Long, elapsedRealtimeUs: Long, isLastBuffer: Boolean): Boolean =
+        !dropDetector.onlyReferences && super.shouldDropOutputBuffer(earlyUs, elapsedRealtimeUs, isLastBuffer)
+
+    override fun shouldDropBuffersToKeyframe(earlyUs: Long, elapsedRealtimeUs: Long, isLastBuffer: Boolean): Boolean =
+        !dropDetector.onlyReferences && super.shouldDropBuffersToKeyframe(earlyUs, elapsedRealtimeUs, isLastBuffer)
+
+    override fun render(positionUs: Long, elapsedRealtimeUs: Long) {
+        if (dropDetector.onlyReferences && state == STATE_STARTED) {
+            catchUp.targetUs(positionUs, playbackSpeed)?.let { if (skipSource(it) > 0) catchUp.onSkipped() }
+        }
+        super.render(positionUs, elapsedRealtimeUs)
+    }
+
+    override fun onInputFormatChanged(formatHolder: FormatHolder): DecoderReuseEvaluation? {
+        val old = videoFormat
+        val evaluation = super.onInputFormatChanged(formatHolder)
+        val new = formatHolder.format
+        videoFormat = new
+        // Другое видео или качество: ступень от прежнего ему не нужна
+        if (old != null && new != null &&
+            (old.width != new.width || old.height != new.height || old.sampleMimeType != new.sampleMimeType || old.frameRate != new.frameRate)
+        ) {
+            dropDetector.reset(SystemClock.elapsedRealtime())
+            frameRateEstimator = HighSpeedFrameLogic.FrameRateEstimator()
+            hevcMaxTemporalId = 0
+        }
+        return evaluation
     }
 
     override fun onPositionReset(positionUs: Long, joining: Boolean, sampleStreamWasReset: Boolean) {
         super.onPositionReset(positionUs, joining, sampleStreamWasReset)
         dropDetector.onPositionReset(SystemClock.elapsedRealtime())
+        catchUp.reset()
         av1Parser.reset()
+        hasNonReference = false
+        showGrid.reset()
+    }
+
+    /** В MKV частота кадров часто не указана - тогда по меткам. */
+    private fun frameRate(): Float = codecInputFormat?.frameRate?.takeIf { it > 0 && it < 1000 } ?: frameRateEstimator.fps
+
+    private fun kind(): String? {
+        val format = codecInputFormat
+        if (format !== kindFormat) {
+            kindFormat = format
+            kind = format?.let { "${it.sampleMimeType} ${it.width}x${it.height}" }
+        }
+        return kind
+    }
+
+    override fun onStarted() {
+        super.onStarted()
+        dropDetector.onResumed(SystemClock.elapsedRealtime())
+    }
+
+    override fun onStopped() {
+        dropDetector.onPaused(SystemClock.elapsedRealtime())
+        super.onStopped()
     }
 
     private fun capFps(): Float = when {
         speedFps == SettingsRepository.SPEED_FPS_AUTO ->
-            dropDetector.capFps(playbackSpeed, SystemClock.elapsedRealtime(), decoderCounters.droppedBufferCount)
+            dropDetector.capFps(
+                playbackSpeed, SystemClock.elapsedRealtime(), decoderCounters.droppedBufferCount,
+                // На 1x режем, только если это облегчит декодер: иначе он все равно разбирает все кадры
+                if (playbackSpeed > 1f || hasNonReference) frameRate() else 0f,
+                kind(), state == STATE_STARTED
+            )
         speedFps > 0 -> speedFps.toFloat()
         else -> 0f
     }

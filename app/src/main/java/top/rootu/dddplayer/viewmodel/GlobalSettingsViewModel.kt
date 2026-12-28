@@ -179,6 +179,16 @@ class GlobalSettingsViewModel(application: Application) : AndroidViewModel(appli
 
     private val _isSeekPreviewEnabled = MutableLiveData(repository.isSeekPreviewEnabled())
     val isSeekPreviewEnabled: LiveData<Boolean> = _isSeekPreviewEnabled
+    private val _previewStyle = MutableLiveData(repository.getPreviewStyle())
+    val previewStyle: LiveData<Int> = _previewStyle
+    private val _previewFrames = MutableLiveData(repository.getPreviewFrames())
+    val previewFrames: LiveData<Int> = _previewFrames
+    private val _isPreviewKeptInBackground = MutableLiveData(repository.isPreviewKeptInBackground())
+    val isPreviewKeptInBackground: LiveData<Boolean> = _isPreviewKeptInBackground
+    private val _isOnlinePreviewEnabled = MutableLiveData(repository.isOnlinePreviewEnabled())
+    val isOnlinePreviewEnabled: LiveData<Boolean> = _isOnlinePreviewEnabled
+    private val _isAllohaPreviewEnabled = MutableLiveData(repository.isAllohaPreviewEnabled())
+    val isAllohaPreviewEnabled: LiveData<Boolean> = _isAllohaPreviewEnabled
 
     private val _isSeekConfirmEnabled = MutableLiveData(repository.isSeekConfirmEnabled())
     val isSeekConfirmEnabled: LiveData<Boolean> = _isSeekConfirmEnabled
@@ -516,6 +526,31 @@ class GlobalSettingsViewModel(application: Application) : AndroidViewModel(appli
     fun toggleSeekPreview(enabled: Boolean) {
         repository.setSeekPreviewEnabled(enabled)
         _isSeekPreviewEnabled.value = enabled
+    }
+
+    fun setPreviewStyle(style: Int) {
+        repository.setPreviewStyle(style)
+        _previewStyle.value = style
+    }
+
+    fun setPreviewFrames(count: Int) {
+        repository.setPreviewFrames(count)
+        _previewFrames.value = count
+    }
+
+    fun togglePreviewKeptInBackground(kept: Boolean) {
+        repository.setPreviewKeptInBackground(kept)
+        _isPreviewKeptInBackground.value = kept
+    }
+
+    fun toggleOnlinePreview(enabled: Boolean) {
+        repository.setOnlinePreviewEnabled(enabled)
+        _isOnlinePreviewEnabled.value = enabled
+    }
+
+    fun toggleAllohaPreview(enabled: Boolean) {
+        repository.setAllohaPreviewEnabled(enabled)
+        _isAllohaPreviewEnabled.value = enabled
     }
 
     fun toggleSeekConfirm(enabled: Boolean) {

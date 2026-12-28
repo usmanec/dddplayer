@@ -282,6 +282,10 @@ class SettingsRepositoryTest {
         assertFalse(repo.isSeekPreviewEnabled())
         repo.setSeekPreviewEnabled(true)
         assertTrue(repo.isSeekPreviewEnabled())
+        // Also for those who have turned previews on before these two appeared
+        assertFalse(repo.isOnlinePreviewEnabled())
+        assertFalse(repo.isAllohaPreviewEnabled())
+        assertEquals(SettingsRepository.PREVIEW_SINGLE, repo.getPreviewStyle())
     }
 
     @Test

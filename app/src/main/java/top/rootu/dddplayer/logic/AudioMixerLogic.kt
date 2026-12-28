@@ -212,14 +212,6 @@ object AudioMixerLogic {
         return mask
     }
 
-    /** Короткое имя раскладки для бейджа: 2.0, 5.1, 7.1... */
-    fun layoutLabel(layout: ChannelLayout): String = when (layout.speakers) {
-        Layouts.MONO.speakers -> "1.0"
-        Layouts.STEREO.speakers -> "2.0"
-        Layouts.QUAD.speakers -> "4.0"
-        else -> layout.id
-    }
-
     /** Матрицы стандартных входов 1–8 каналов в [outputLayout] для ChannelMixingAudioProcessor. */
     fun createMatrices(
         repo: SettingsRepository,

@@ -19,11 +19,10 @@ class VrConfigActivity : AppCompatActivity() {
     private fun handleIntent(intent: Intent?) {
         val data = intent?.data
 
-        if (data != null && data.host == "google.com" && data.path?.startsWith("/cardboard/cfg") == true) {
+        if (data != null && data.host in listOf("google.com", "www.google.com") && data.path?.startsWith("/cardboard/cfg") == true) {
             val profile = CardboardParamsParser.parse(data)
             if (profile != null) {
-                saveProfile(profile)
-                showSuccessDialog(profile.k1, profile.k2)
+                showProfileDialog(profile)
             } else {
                 showErrorDialog()
             }
@@ -42,11 +41,13 @@ class VrConfigActivity : AppCompatActivity() {
         }
     }
 
-    private fun showSuccessDialog(k1: Float, k2: Float) {
+    private fun showProfileDialog(profile: top.rootu.dddplayer.utils.CardboardProfile) {
         AlertDialog.Builder(this)
             .setTitle(R.string.vr_config_title)
-            .setMessage(getString(R.string.vr_config_success, k1, k2))
+            .setMessage(getString(R.string.vr_config_success, profile.k1, profile.k2))
+            .setNegativeButton(android.R.string.cancel) { _, _ -> finish() }
             .setPositiveButton(android.R.string.ok) { _, _ ->
+                saveProfile(profile)
                 finish()
             }
             .setOnDismissListener {

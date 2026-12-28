@@ -2,6 +2,8 @@ package top.rootu.dddplayer.logic
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import android.os.Environment
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
@@ -62,8 +64,14 @@ class UpdateManager(private val context: Context) {
         )
     }
 
+    // Внутри приложения: на общую память до Android 11 могли писать другие. Установщик Android 6 content:// не
+    // понимает и файл отсюда не прочтет, ему - прежнее место
+    private val updateFile get() = if (Build.VERSION.SDK_INT < 24) sharedUpdateFile
+        else File(context.cacheDir, "update").apply { mkdirs() }.resolve("update.apk")
+    private val sharedUpdateFile get() = File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "update.apk")
+
     suspend fun downloadApk(url: String, onProgress: (Int) -> Unit): File? = withContext(Dispatchers.IO) {
-        val file = File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "update.apk")
+        val file = updateFile
         try {
             val request = Request.Builder().url(url).build()
             client.newCall(request).execute().use { response ->
@@ -104,7 +112,7 @@ class UpdateManager(private val context: Context) {
     }
 
     fun installApk(file: File) {
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
+        val uri = if (Build.VERSION.SDK_INT < 24) Uri.fromFile(file) else FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, "application/vnd.android.package-archive")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -114,10 +122,8 @@ class UpdateManager(private val context: Context) {
     }
 
     fun deleteUpdateFile() {
-        val file = File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "update.apk")
-        if (file.exists()) {
-            file.delete()
-        }
+        updateFile.delete()
+        sharedUpdateFile.delete()
     }
 
     fun toJson(info: UpdateInfo): String {

@@ -15,9 +15,12 @@ data class CardboardProfile(
 )
 
 object CardboardParamsParser {
+    private const val MAX_LENGTH = 4096
 
     fun parse(uri: Uri): CardboardProfile? {
         val paramP = uri.getQueryParameter("p") ?: return null
+        // Ссылку может открыть кто угодно: распакованное из длинной не поместилось бы в память
+        if (paramP.length > MAX_LENGTH) return null
 
         return try {
             // 1. Base64 Decode (URL Safe)
@@ -35,7 +38,7 @@ object CardboardParamsParser {
         }
     }
 
-    private fun parseProtobuf(data: ByteArray): CardboardProfile {
+    internal fun parseProtobuf(data: ByteArray): CardboardProfile {
         // Дефолтные значения (Cardboard v2)
         var k1 = 0.34f
         var k2 = 0.10f
@@ -95,6 +98,8 @@ object CardboardParamsParser {
             if ((b and 0x80) == 0) break
             shift += 7
         }
+        // Отрицательная длина вернула бы разбор назад, и он шел бы по кругу
+        require(result >= 0)
         return result
     }
 

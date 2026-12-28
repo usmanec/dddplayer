@@ -240,4 +240,27 @@ class TorrentLogicTest {
         assertEquals(2, TorrentLogic.posterFileIndex(listOf("a.mkv", "a-thumb.tbn", "Covers/front.jpg"), listOf(1L, 1L, 1L)))
         assertEquals(null, TorrentLogic.posterFileIndex(listOf("a.mkv", "Screens/poster.jpg", "shot01.jpg"), listOf(1L, 1L, 1L)))
     }
+
+    @Test
+    fun `a preview piece goes before the player only while the player has a reserve`() {
+        val asked = mutableListOf<Boolean>()
+        fun turn(isUrgent: Boolean, wasFirst: Boolean, reserve: Boolean, urgent: Boolean = true) =
+            TorrentLogic.previewTurn(isUrgent, wasFirst) { onlyUrgent -> asked += onlyUrgent; if (onlyUrgent) urgent else reserve }
+        assertEquals(TorrentLogic.PreviewTurn.FIRST, turn(isUrgent = true, wasFirst = false, reserve = true))
+        assertEquals(TorrentLogic.PreviewTurn.AFTER_PLAYER, turn(isUrgent = true, wasFirst = false, reserve = false))
+        // Already first: stays while the player has the piece it reads
+        assertEquals(TorrentLogic.PreviewTurn.FIRST, turn(isUrgent = true, wasFirst = true, reserve = false))
+        assertEquals(TorrentLogic.PreviewTurn.AFTER_PLAYER, turn(isUrgent = true, wasFirst = true, reserve = false, urgent = false))
+        assertEquals(TorrentLogic.PreviewTurn.LAST, turn(isUrgent = false, wasFirst = true, reserve = true))
+        assertEquals(listOf(false, false, true, true), asked)
+    }
+
+    @Test
+    fun `an urgent preview piece is alone`() {
+        assertEquals(false, TorrentLogic.mustWait(5, null, emptySet()))
+        assertEquals(false, TorrentLogic.mustWait(5, null, setOf(5)))
+        assertEquals(true, TorrentLogic.mustWait(5, null, setOf(7)))
+        assertEquals(false, TorrentLogic.mustWait(5, 7, setOf(7)))
+        assertEquals(true, TorrentLogic.mustWait(5, 7, setOf(7, 9)))
+    }
 }

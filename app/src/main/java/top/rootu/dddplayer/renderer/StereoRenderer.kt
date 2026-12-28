@@ -14,10 +14,6 @@ import java.nio.FloatBuffer
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 
-interface OnFpsUpdatedListener {
-    fun onFpsUpdated(fps: Int)
-}
-
 interface OnSurfaceReadyListener {
     fun onSurfaceReady(surface: Surface)
 }

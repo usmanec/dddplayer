@@ -42,6 +42,8 @@ import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.AudioTrackAudioOutputProvider
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.MediaCodecAudioRenderer
+import androidx.media3.exoplayer.dash.DashMediaSource
+import androidx.media3.exoplayer.dash.DefaultDashChunkSource
 import androidx.media3.exoplayer.hls.DefaultHlsExtractorFactory
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
@@ -55,10 +57,13 @@ import androidx.media3.exoplayer.upstream.DefaultAllocator
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
 import androidx.media3.exoplayer.video.VideoRendererEventListener
+import androidx.media3.exoplayer.source.chunk.BundledChunkExtractor
+import androidx.media3.exoplayer.source.lazySingleTrack
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.Extractor
 import androidx.media3.extractor.ExtractorsFactory
 import androidx.media3.extractor.avi.AviExtractor
+import androidx.media3.extractor.avi.LenientAviExtractor
 import androidx.media3.extractor.mkv.MatroskaExtractor
 import androidx.media3.extractor.mp4.FragmentedMp4Extractor
 import androidx.media3.extractor.text.DefaultSubtitleParserFactory
@@ -85,6 +90,7 @@ import top.rootu.dddplayer.logic.AudioPassthroughLogic
 import top.rootu.dddplayer.logic.DolbyVisionLogic
 import top.rootu.dddplayer.logic.TrackLogic
 import top.rootu.dddplayer.logic.M3uParser
+import top.rootu.dddplayer.logic.SeekPreviewLogic
 import top.rootu.dddplayer.logic.StreamTypeLogic
 import top.rootu.dddplayer.logic.TorBoxApiException
 import top.rootu.dddplayer.logic.TorBoxLogic
@@ -209,6 +215,10 @@ class PlayerManager(
     var onMetadataAvailable: (() -> Unit)? = null
     var onPlayerCreated: ((ExoPlayer) -> Unit)? = null
     var onVideoFormatChanged: ((Format) -> Unit)? = null
+    /** Whether [onKeyframeLoaded] has a use for keyframes now. Called on the loading threads. */
+    var isKeyframeWanted: () -> Boolean = { true }
+    /** A keyframe the player has loaded for itself, with the address of its video. Called on the loading threads. */
+    var onKeyframeLoaded: ((android.net.Uri, Keyframe) -> Unit)? = null
     var onAudioOutputFormatChanged: ((String) -> Unit)? = null
     // Туннельный режим реально включился (декодеры и аудиовыход его поддержали)
     var onTunnelingChanged: ((Boolean) -> Unit)? = null
@@ -406,10 +416,17 @@ class PlayerManager(
 
     private val extractorsFactory = object : ExtractorsFactory {
         override fun createExtractors(): Array<Extractor> =
-            wrapAviAudio(wrapHdr10Plus(wrapDovi(defaultExtractorsFactory.createExtractors())))
+            wrapAviAudio(wrapHdr10Plus(wrapDovi(defaultExtractorsFactory.createExtractors())), canJump = false)
 
         override fun createExtractors(uri: android.net.Uri, responseHeaders: Map<String, List<String>>): Array<Extractor> =
-            wrapAviAudio(wrapHdr10Plus(wrapDovi(defaultExtractorsFactory.createExtractors(uri, responseHeaders))))
+            canJump(uri, responseHeaders).let { canJump ->
+                val extractors = defaultExtractorsFactory.createExtractors(uri, responseHeaders)
+                for (i in extractors.indices) extractors[i] = SeekableExtractor.wrap(extractors[i], canJump)
+                wrapAviAudio(wrapHdr10Plus(wrapDovi(extractors)), canJump)
+            }.let { extractors ->
+                val listener = keyframeListener(uri) ?: return@let extractors
+                Array(extractors.size) { TapExtractor(extractors[it], listener) }
+            }
 
         // Настройки субтитров и GOP передаем в исходную фабрику, иначе DefaultMediaSourceFactory их потеряет
         override fun experimentalSetTextTrackTranscodingEnabled(enabled: Boolean): ExtractorsFactory =
@@ -420,6 +437,19 @@ class PlayerManager(
 
         override fun experimentalSetCodecsToParseWithinGopSampleDependencies(codecFlags: Int): ExtractorsFactory =
             apply { defaultExtractorsFactory.experimentalSetCodecsToParseWithinGopSampleDependencies(codecFlags) }
+    }
+
+    /** Без частичной загрузки сервер отдает файл только с начала, и каждый прыжок читал бы его целиком. */
+    private fun canJump(uri: android.net.Uri, headers: Map<String, List<String>>): Boolean =
+        uri.scheme?.startsWith("http", ignoreCase = true) != true || headers.any { (name, values) ->
+            name.equals("Accept-Ranges", ignoreCase = true) && values.any { it.contains("bytes", ignoreCase = true) } ||
+                name.equals("Content-Range", ignoreCase = true)
+        }
+
+    // Files of the device give previews without any network
+    private fun keyframeListener(uri: android.net.Uri?): KeyframeListener? {
+        if (uri == null || !settingsRepo.isSeekPreviewEnabled() || !SeekPreviewLogic.isOnline(uri.scheme)) return null
+        return KeyframeListener({ onKeyframeLoaded?.invoke(uri, it) }, { isKeyframeWanted() })
     }
 
     private fun wrapDovi(extractors: Array<Extractor>): Array<Extractor> {
@@ -433,10 +463,10 @@ class PlayerManager(
         }
     }
 
-    private fun wrapAviAudio(extractors: Array<Extractor>): Array<Extractor> =
+    private fun wrapAviAudio(extractors: Array<Extractor>, canJump: Boolean): Array<Extractor> =
         Array(extractors.size) { i ->
             if (extractors[i].underlyingImplementation is AviExtractor) {
-                AviAudioReframingExtractorWrapper(extractors[i])
+                AviAudioReframingExtractorWrapper(LenientAviExtractor(canJump))
             } else {
                 extractors[i]
             }
@@ -625,7 +655,8 @@ class PlayerManager(
                         .setMaxDroppedFramesToNotify(DefaultRenderersFactory.MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY),
                     mapDvToHevc,
                     settingsRepo.getSpeedFps(),
-                    failedVideoDecoders
+                    failedVideoDecoders,
+                    settingsRepo
                 )
             }
 
@@ -1078,7 +1109,7 @@ class PlayerManager(
         val hlsExtractorFactory = DefaultHlsExtractorFactory(tsExtractorFlags, false)
 
         // Фабрики по набору заголовков: обычно он один на весь плейлист
-        val hlsFactories = HashMap<Map<String, String>, HlsMediaSource.Factory>()
+        val dataSourceFactories = HashMap<Map<String, String>, ParsingDataSourceFactory>()
         val defaultFactories = HashMap<Map<String, String>, DefaultMediaSourceFactory>()
         val subtitleParserFactory = DefaultSubtitleParserFactory()
 
@@ -1088,14 +1119,24 @@ class PlayerManager(
             val mimeType = resolvedTypeFor(uriStr)
                 ?: exoItem.localConfiguration?.mimeType
                 ?: MediaFormatHelper.getVideoMimeType(uriStr.toUri())
-            val isHls = mimeType == MimeTypes.APPLICATION_M3U8
+            val keyframeListener = keyframeListener(exoItem.localConfiguration?.uri)
+            val dataSourceFactory = dataSourceFactories.getOrPut(headers) { createParsingDataSourceFactory(headers) }
+            // Фабрика HLS своя у каждого элемента: кадры для превью помечаются его адресом
+            val chunkedSource = when {
+                mimeType == MimeTypes.APPLICATION_M3U8 -> HlsMediaSource.Factory(dataSourceFactory)
+                    .setExtractorFactory(keyframeListener?.let { TapHlsExtractorFactory(hlsExtractorFactory, it) } ?: hlsExtractorFactory)
+                    .setLoadErrorHandlingPolicy(loadErrorHandlingPolicy)
+                    .createMediaSource(exoItem)
+                mimeType == MimeTypes.APPLICATION_MPD && keyframeListener != null -> DashMediaSource.Factory(
+                    DefaultDashChunkSource.Factory(TapChunkExtractorFactory(BundledChunkExtractor.Factory(), keyframeListener), dataSourceFactory, 1),
+                    dataSourceFactory
+                )
+                    .setLoadErrorHandlingPolicy(loadErrorHandlingPolicy)
+                    .createMediaSource(exoItem)
+                else -> null
+            }
 
-            if (isHls) {
-                val hlsSource = hlsFactories.getOrPut(headers) {
-                    HlsMediaSource.Factory(createParsingDataSourceFactory(headers))
-                        .setExtractorFactory(hlsExtractorFactory)
-                        .setLoadErrorHandlingPolicy(loadErrorHandlingPolicy)
-                }.createMediaSource(exoItem)
+            if (chunkedSource != null) {
                 // HlsMediaSource.Factory, в отличие от DefaultMediaSourceFactory, не подключает внешние
                 // субтитры из MediaItem: добавляем их сами, как это делает DefaultMediaSourceFactory
                 val subSources = exoItem.localConfiguration?.subtitleConfigurations.orEmpty().mapNotNull { sub ->
@@ -1109,18 +1150,23 @@ class PlayerManager(
                         .build()
                     // Формат, который ExoPlayer не умеет разбирать, пропускаем
                     if (!subtitleParserFactory.supportsFormat(format)) return@mapNotNull null
-                    ProgressiveMediaSource.Factory(createParsingDataSourceFactory(headers), ExtractorsFactory {
+                    ProgressiveMediaSource.Factory(dataSourceFactory, ExtractorsFactory {
                         arrayOf<Extractor>(SubtitleExtractor(subtitleParserFactory.create(format), format))
                     })
+                        // Без этого видео ждало бы субтитры и падало вместе с ними
+                        .lazySingleTrack(
+                            format.buildUpon().setSampleMimeType(MimeTypes.APPLICATION_MEDIA3_CUES).setCodecs(format.sampleMimeType)
+                                .setCueReplacementBehavior(subtitleParserFactory.getCueReplacementBehavior(format)).build()
+                        )
                         .setLoadErrorHandlingPolicy(loadErrorHandlingPolicy)
                         .createMediaSource(Media3MediaItem.fromUri(sub.uri))
                 }
-                if (subSources.isEmpty()) hlsSource
-                else MergingMediaSource(hlsSource, *subSources.toTypedArray())
+                if (subSources.isEmpty()) chunkedSource
+                else MergingMediaSource(chunkedSource, *subSources.toTypedArray())
             } else {
                 defaultFactories.getOrPut(headers) {
                     DefaultMediaSourceFactory(appContext, extractorsFactory)
-                        .setDataSourceFactory(createParsingDataSourceFactory(headers))
+                        .setDataSourceFactory(dataSourceFactory)
                         .setLoadErrorHandlingPolicy(loadErrorHandlingPolicy)
                 }.createMediaSource(exoItem)
             }

@@ -150,13 +150,6 @@ object MediaFormatHelper {
         }
     }
 
-    /**
-     * Универсальный метод определения MIME-типа
-     */
-    fun getMimeType(uri: Uri): String? {
-        return getVideoMimeType(uri) ?: getAudioMimeType(uri) ?: getSubtitleMimeType(uri)
-    }
-
     // ==================== ПРЕОБРАЗОВАНИЕ В ЧЕЛОВЕКОЧИТАЕМЫЙ ВИД ====================
 
     /**
@@ -231,70 +224,12 @@ object MediaFormatHelper {
     }
 
     /**
-     * Форматирует битрейт в читаемый вид (кбит/с)
-     */
-    fun formatBitrate(bitrate: Long): String {
-        return when {
-            bitrate <= 0 -> ""
-            bitrate < 1000 -> "$bitrate бит/с"
-            bitrate < 1_000_000 -> "${bitrate / 1000} кбит/с"
-            else -> "${bitrate / 1_000_000} Мбит/с"
-        }
-    }
-
-    /**
-     * Форматирует частоту дискретизации
-     */
-    fun formatSampleRate(sampleRate: Int): String {
-        return when {
-            sampleRate <= 0 -> ""
-            sampleRate < 1000 -> "$sampleRate Гц"
-            else -> "${sampleRate / 1000} кГц"
-        }
-    }
-
-    /**
-     * Преобразует MIME-тип в читаемое название кодеков
-     */
-    fun getCodecName(mimeType: String): String {
-        return when (mimeType) {
-            MimeTypes.VIDEO_H264 -> "H.264"
-            MimeTypes.VIDEO_H265 -> "H.265"
-            MimeTypes.VIDEO_VP8 -> "VP8"
-            MimeTypes.VIDEO_VP9 -> "VP9"
-            MimeTypes.VIDEO_AV1 -> "AV1"
-            MimeTypes.VIDEO_MPEG2 -> "MPEG-2"
-            MimeTypes.AUDIO_AAC -> "AAC"
-            MimeTypes.AUDIO_MPEG -> "MP3"
-            MimeTypes.AUDIO_AC3 -> "AC-3"
-            MimeTypes.AUDIO_E_AC3 -> "E-AC-3"
-            MimeTypes.AUDIO_DTS -> "DTS"
-            MimeTypes.AUDIO_FLAC -> "FLAC"
-            MimeTypes.AUDIO_OPUS -> "Opus"
-            else -> mimeType.substringAfterLast('/').uppercase()
-        }
-    }
-
-    /**
      * Форматирует разрешение видео
      */
     fun formatResolution(width: Int, height: Int): String {
         return when {
             width <= 0 || height <= 0 -> ""
             else -> "${width}x${height}"
-        }
-    }
-
-    /**
-     * Форматирует соотношение сторон
-     */
-    fun formatAspectRatio(width: Int, height: Int): String {
-        return when {
-            width <= 0 || height <= 0 -> ""
-            else -> {
-                val gcd = greatestCommonDivisor(width, height)
-                "${width / gcd}:${height / gcd}"
-            }
         }
     }
 
@@ -415,45 +350,4 @@ object MediaFormatHelper {
     }
 
     // ==================== ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ ====================
-
-    /**
-     * Наибольший общий делитель (для соотношения сторон)
-     */
-    private fun greatestCommonDivisor(a: Int, b: Int): Int {
-        return if (b == 0) a else greatestCommonDivisor(b, a % b)
-    }
-
-    /**
-     * Проверяет, является ли MIME-тип видео
-     */
-    fun isVideoMimeType(mimeType: String?): Boolean {
-        return mimeType?.startsWith("video/") == true ||
-                mimeType == MimeTypes.APPLICATION_M3U8 ||
-                mimeType == MimeTypes.APPLICATION_MPD ||
-                mimeType == MimeTypes.APPLICATION_SS ||
-                mimeType == MimeTypes.APPLICATION_RTSP
-    }
-
-    /**
-     * Проверяет, является ли MIME-тип аудио
-     */
-    fun isAudioMimeType(mimeType: String?): Boolean {
-        return mimeType?.startsWith("audio/") == true
-    }
-
-    /**
-     * Проверяет, является ли MIME-тип субтитрами
-     */
-    fun isSubtitleMimeType(mimeType: String?): Boolean {
-        return mimeType?.startsWith("text/") == true ||
-                mimeType == MimeTypes.APPLICATION_SUBRIP ||
-                mimeType == MimeTypes.APPLICATION_TTML ||
-                mimeType == MimeTypes.APPLICATION_TX3G ||
-                mimeType == MimeTypes.APPLICATION_MP4VTT ||
-                mimeType == MimeTypes.APPLICATION_MP4CEA608 ||
-                mimeType == MimeTypes.APPLICATION_VOBSUB ||
-                mimeType == MimeTypes.APPLICATION_PGS ||
-                mimeType == MimeTypes.APPLICATION_DVBSUBS ||
-                mimeType == MimeTypes.APPLICATION_RAWCC
-    }
 }

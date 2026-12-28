@@ -22,12 +22,14 @@ class HlsPreviewSourceTest {
 
     private class Files(private val files: Map<String, ByteArray>) : DataSource {
         val opened = mutableListOf<String>()
+        val lengths = mutableListOf<Long>()
         private var data = ByteArray(0)
         private var position = 0
         override fun addTransferListener(transferListener: TransferListener) {}
         override fun open(dataSpec: DataSpec): Long {
             val name = dataSpec.uri.lastPathSegment!!
             opened += name
+            lengths += dataSpec.length
             data = files[name] ?: throw IOException(name)
             if (dataSpec.length != C.LENGTH_UNSET.toLong()) data = data.copyOf(minOf(data.size.toLong(), dataSpec.position + dataSpec.length).toInt())
             position = dataSpec.position.toInt()
@@ -111,5 +113,14 @@ class HlsPreviewSourceTest {
             assertThrows(PreviewNotNeededException::class.java) { while (true) piece.read(buffer, 0, 10) }
         }
         assertEquals(5, asked)
+    }
+
+    @Test
+    fun `segments are asked for whole when it has to look like playback`() {
+        val files = Files(mapOf("a.ts" to ByteArray(100)))
+        val list = playlist("#EXTINF:10,", "a.ts")
+        HlsPreviewSource({ files }, list, likePlayer = true).bytes(0)
+        HlsPreviewSource({ files }, list).bytes(0)
+        assertEquals(listOf(C.LENGTH_UNSET.toLong(), 4L * 1024 * 1024), files.lengths)
     }
 }

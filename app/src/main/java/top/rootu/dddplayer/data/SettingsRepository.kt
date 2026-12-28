@@ -8,6 +8,7 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import top.rootu.dddplayer.logic.RemoteKeyLogic
+import top.rootu.dddplayer.logic.SeekPreviewLogic
 import top.rootu.dddplayer.logic.AnaglyphLogic
 import top.rootu.dddplayer.logic.AudioMixerLogic
 import top.rootu.dddplayer.logic.AudioPassthroughLogic
@@ -73,6 +74,10 @@ class SettingsRepository private constructor(context: Context) {
         const val TRACK_DEFAULT = ""
         const val TRACK_DEVICE = "device"
         const val LANG_SYSTEM_DEFAULT = "system"
+        /** Looks of the seek preview, see SeekPreviewStrip */
+        const val PREVIEW_SINGLE = 0
+        const val PREVIEW_SIDES = 1
+        const val PREVIEW_STRIP = 2
         const val RESUME_ASK = 0
         const val RESUME_ALWAYS = 1
         const val RESUME_NEVER = 2
@@ -493,9 +498,13 @@ class SettingsRepository private constructor(context: Context) {
     private fun legacyDecoderPriority(default: Int): Int = prefs.getInt("decoder_priority", default)
 
     // AV1 по умолчанию HW+: аппаратный декодер устройства, программный dav1d - запасной (он тяжел для 4K)
-    /** Частота кадров на ускорении: [SPEED_FPS_AUTO], [SPEED_FPS_OFF] или фиксированный предел. */
+    /** Ограничение частоты кадров: [SPEED_FPS_AUTO], [SPEED_FPS_OFF] или фиксированный предел. */
     fun getSpeedFps(): Int = prefs.getInt("speed_fps", SPEED_FPS_AUTO)
     fun setSpeedFps(fps: Int) = prefs.edit { putInt("speed_fps", fps) }
+
+    /** Ступень ограничения, с которой начинать такое видео (0 - без нее, с минусом - понадобилась один раз), см. HighSpeedFrameLogic.DropDetector. */
+    fun getFrameLevel(kind: String): Int = prefs.getInt("frame_step $kind", 0)
+    fun setFrameLevel(kind: String, level: Int) = prefs.edit { if (level != 0) putInt("frame_step $kind", level) else remove("frame_step $kind") }
 
     fun getVideoDecoderPriority(): Int =
         prefs.getInt("video_decoder_priority", legacyDecoderPriority(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON))
@@ -744,6 +753,23 @@ class SettingsRepository private constructor(context: Context) {
     // Film strip of frames around the seek target. Off by default: opens a second connection and decodes next to the playing video
     fun isSeekPreviewEnabled(): Boolean = prefs.getBoolean("seek_preview", false)
     fun setSeekPreviewEnabled(enabled: Boolean) = prefs.edit { putBoolean("seek_preview", enabled) }
+
+    fun getPreviewStyle(): Int = prefs.getInt("seek_preview_style", PREVIEW_SINGLE).takeIf { it in PREVIEW_SINGLE..PREVIEW_STRIP } ?: PREVIEW_SINGLE
+    fun setPreviewStyle(style: Int) = prefs.edit { putInt("seek_preview_style", style) }
+
+    /** How many preview pictures may be kept in memory, one of [SeekPreviewLogic.FRAME_LIMITS]. */
+    fun getPreviewFrames(): Int = prefs.getInt("seek_preview_frames", 0).takeIf { it in SeekPreviewLogic.FRAME_LIMITS } ?: SeekPreviewLogic.FRAME_LIMITS.last()
+    fun setPreviewFrames(count: Int) = prefs.edit { putInt("seek_preview_frames", count) }
+
+    /** Whether the pictures stay in memory while the player is not on the screen. */
+    fun isPreviewKeptInBackground(): Boolean = prefs.getBoolean("seek_preview_background", true)
+    fun setPreviewKeptInBackground(kept: Boolean) = prefs.edit { putBoolean("seek_preview_background", kept) }
+
+    // Both work only together with seek_preview. Without them online video gives only the frames the player has loaded for itself
+    fun isOnlinePreviewEnabled(): Boolean = prefs.getBoolean("seek_preview_online", false)
+    fun setOnlinePreviewEnabled(enabled: Boolean) = prefs.edit { putBoolean("seek_preview_online", enabled) }
+    fun isAllohaPreviewEnabled(): Boolean = prefs.getBoolean("seek_preview_alloha", false)
+    fun setAllohaPreviewEnabled(enabled: Boolean) = prefs.edit { putBoolean("seek_preview_alloha", enabled) }
 
     // Remote: arrows only choose the moment, OK goes there, Back cancels
     fun isSeekConfirmEnabled(): Boolean = prefs.getBoolean("seek_confirm", false)

@@ -156,6 +156,7 @@ const val DELAY_MENU_ITEM = "delay"
 
 // Как часто обновлять скорость и прогресс раздачи на экране
 private const val TORRENT_STATS_INTERVAL_MS = 1000L
+private const val POSITION_SAVE_MS = 30_000L
 // Доля нового замера скорости в среднем (раз в секунду)
 private const val TORRENT_SPEED_SMOOTHING = 0.3
 // Сторож зависшей загрузки: сколько ждать роста буфера и сколько раз переподключаться подряд
@@ -398,6 +399,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     // Extra subtitles shown together with the main one (long press in the menu); "Off" resets them
     private var extraSubtitles = listOf<TrackOption>()
     private var backupSettings: VideoSettings? = null
+    private var isSettingsPanelOpen = false
     private var isSettingsLoadedFromDb = false
     private var currentUri: String? = null
     private var lastVideoSize: VideoSize? = null
@@ -557,6 +559,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 updateBufferInfo(p)
                 updateTorrentStats(p)
                 prefetchSeekPreview(p)
+                savePositionSometimes(p)
 
                 // Если AFR еще не сработал, проверяем формат
                 if (!afrAppliedForCurrentItem) {
@@ -567,6 +570,26 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 }
             }
             handler.postDelayed(this, 200)
+        }
+    }
+
+    private var positionSavedAtMs = 0L
+    private var positionSavedUri: String? = null
+
+    /**
+     * Падение или выключенное питание не должны стоить всего просмотренного. Отсчет - от начала воспроизведения этого
+     * видео: сразу после перехода его прежняя позиция еще не прочитана из базы, и ноль затер бы ее.
+     */
+    private fun savePositionSometimes(p: ExoPlayer) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        val uri = currentUri
+        // В открытой панели настроек значения еще не подтверждены
+        if (!p.isPlaying || p.isCurrentMediaItemLive || isSettingsPanelOpen || uri != positionSavedUri) {
+            positionSavedUri = uri
+            positionSavedAtMs = now
+        } else if (now - positionSavedAtMs >= POSITION_SAVE_MS) {
+            positionSavedAtMs = now
+            savePosition()
         }
     }
 
@@ -696,6 +719,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             _isPlaying.value = isPlaying
+            // The timer below may stop at once
+            if (player?.playWhenReady == false && seekPreviewLoaderLazy.isInitialized()) seekPreviewLoaderLazy.value.isPlayerBusy = false
+            if (isPlaying) positionSavedUri = null // отсчет заново, см. savePositionSometimes
             updateProgressUpdaterState()
         }
 
@@ -795,6 +821,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         anaglyphDelegate.loadCustomSettings(_anaglyphType.value!!)
 
         playerManager = PlayerManager(application, playerListener)
+        playerManager.isKeyframeWanted = { _isLive.value != true && !isPreviewDropped }
+        playerManager.onKeyframeLoaded = { uri, keyframe -> if (_isLive.value != true) seekPreviewLoaderLazy.value.offer(uri, keyframe) }
 
         // Подписываемся на создание нового плеера
         playerManager.onPlayerCreated = { newPlayer ->
@@ -1604,9 +1632,26 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     // --- Player Controls ---
-    fun seekForward() = playerManager.seekForward()
-    fun seekBack() = playerManager.seekBack()
+    fun seekForward() { if (canSeek()) playerManager.seekForward() }
+    fun seekBack() { if (canSeek()) playerManager.seekBack() }
+
+    /** Файл без перемотки (AVI без индекса дорожки) ExoPlayer на любую перемотку начинает сначала. */
+    private fun canSeek(): Boolean {
+        val p = player ?: return true
+        val timeline = p.currentTimeline
+        if (timeline.isEmpty) return true
+        val window = timeline.getWindow(p.currentMediaItemIndex, androidx.media3.common.Timeline.Window())
+        // Пока файл не прочитан, о нем еще ничего не известно: сюда приходит и сохраненная позиция
+        if (window.isPlaceholder || window.isSeekable || window.isLive) return true
+        _toastMessage.value = getApplication<Application>().getString(R.string.seek_unavailable)
+        return false
+    }
+
     fun seekTo(pos: Long) {
+        if (!canSeek()) {
+            refreshPosition()
+            return
+        }
         player?.seekTo(pos)
         _currentPosition.value = pos
         updateActiveSkipSegment(pos)
@@ -1633,36 +1678,66 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     /** Collects the frames of the whole video in advance. Waits until playback has a reserve. */
+    private val previewPlayerLoad = SeekPreviewLogic.PlayerLoad()
+
     private fun prefetchSeekPreview(p: Player) {
-        if (isUserInteracting || !p.isPlaying || p.totalBufferedDuration < PREVIEW_PREFETCH_BUFFER_MS) return
+        if (isUserInteracting || isPreviewDropped) return
         val request = seekPreviewRequest(p.currentPosition) ?: return
+        val counters = playerManager.exoPlayer?.videoDecoderCounters
+        val size = p.videoSize
+        if (!p.playWhenReady) seekPreviewLoaderLazy.value.isPlayerBusy = false
+        else if (p.isPlaying && counters != null) seekPreviewLoaderLazy.value.isPlayerBusy = previewPlayerLoad.isBusy(
+            android.os.SystemClock.elapsedRealtime(),
+            counters.renderedOutputBufferCount + counters.skippedOutputBufferCount + counters.droppedBufferCount,
+            counters.droppedBufferCount, size.width * size.height
+        )
+        // What the player has loaded for itself is taken at once
+        val mayLoad = p.isPlaying && p.totalBufferedDuration >= PREVIEW_PREFETCH_BUFFER_MS
+        if (!mayLoad && request.loading == SeekPreviewLogic.Loading.FULL) return
         val key = request.uri to request.center
         if (key == prefetchedPreview) return
         prefetchedPreview = key
         seekPreviewLoaderLazy.value.prefetch(request)
     }
 
+    private fun previewLoading(uri: Uri) =
+        SeekPreviewLogic.loading(uri.scheme, uri.path, repository.isOnlinePreviewEnabled(), repository.isAllohaPreviewEnabled())
+
+    /** The frames of the chosen place are loaded only after the user has stopped there: a seek on its own would come before them. */
+    val isSeekWaitingForPreview: Boolean
+        get() = repository.isSeekPreviewEnabled() && _isLive.value != true &&
+            player?.currentMediaItem?.localConfiguration?.uri?.let(::previewLoading) == SeekPreviewLogic.Loading.GENTLE
+
     private fun seekPreviewRequest(positionMs: Long): SeekPreviewLoader.Request? {
-        val duration = _duration.value ?: 0L
+        // Not the one on the screen: that is of the video before until the new playlist has come
+        val duration = player?.duration ?: 0L
         if (duration <= 0 || !repository.isSeekPreviewEnabled() || _isLive.value == true) return null
         val media = player?.currentMediaItem ?: return null
         val uri = media.localConfiguration?.uri ?: return null
         val intervalMs = SeekPreviewLogic.intervalMs(repository.getSeekStepMs())
         val manifest = player?.currentManifest
         val isWeb = uri.scheme.equals("http", ignoreCase = true) || uri.scheme.equals("https", ignoreCase = true)
+        val loading = previewLoading(uri)
         return SeekPreviewLoader.Request(
             uri = uri,
+            mediaId = media.mediaId,
             stereoType = _inputType.value ?: StereoInputType.NONE,
             intervalMs = intervalMs,
             positionMs = positionMs,
             center = SeekPreviewLogic.frameAt(positionMs, duration, intervalMs),
             last = SeekPreviewLogic.lastFrame(duration, intervalMs),
+            loading = loading,
+            loadedOffsetUs = if (manifest is DashManifest) loadedOffsetUs(manifest) else 0L,
             // Frames of a file may be megabytes each: from the network only those nearby are taken in advance
-            wholeVideo = manifest is HlsManifest || manifest is DashManifest || !isWeb
+            wholeVideo = manifest is HlsManifest || manifest is DashManifest || !isWeb,
+            sideFrames = if (repository.getPreviewStyle() == SettingsRepository.PREVIEW_STRIP) SeekPreviewLogic.STRIP_SIDE_FRAMES else SeekPreviewLogic.SIDE_FRAMES,
+            maxFrames = repository.getPreviewFrames()
         ) {
             val createSource = { playerManager.createPreviewDataSource(media.mediaId) }
             when {
-                manifest is HlsManifest -> HlsPreviewSource(createSource, manifest.mediaPlaylist)
+                loading == SeekPreviewLogic.Loading.NONE -> null
+                manifest is HlsManifest ->
+                    HlsPreviewSource(createSource, manifest.mediaPlaylist, likePlayer = loading == SeekPreviewLogic.Loading.GENTLE)
                 manifest is DashManifest -> DashPreviewSource(createSource, manifest)
                 manifest != null -> null
                 uri.scheme.equals(TorrentLogic.SCHEME, ignoreCase = true) ->
@@ -1674,6 +1749,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    /** The samples of DASH count from the beginning of their period, plus an offset of the manifest. */
+    private fun loadedOffsetUs(manifest: DashManifest): Long? {
+        if (manifest.periodCount != 1) return null
+        val video = manifest.getPeriod(0).adaptationSets.firstOrNull { it.type == C.TRACK_TYPE_VIDEO }
+        return -(video?.representations?.firstOrNull()?.presentationTimeOffsetUs ?: 0L)
+    }
+
     fun hideSeekPreview() {
         if (!seekPreviewLoaderLazy.isInitialized()) return
         seekPreviewLoaderLazy.value.cancel()
@@ -1681,10 +1763,26 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         _seekPreview.value = null
     }
 
-    fun closeSeekPreview() {
+    fun restSeekPreview() {
         hideSeekPreview()
-        if (seekPreviewLoaderLazy.isInitialized()) seekPreviewLoaderLazy.value.close()
+        if (!seekPreviewLoaderLazy.isInitialized()) return
+        if (repository.isPreviewKeptInBackground()) seekPreviewLoaderLazy.value.rest() else dropSeekPreview()
     }
+
+    /** The player is on the screen again. */
+    fun wakeSeekPreview() {
+        isPreviewDropped = false
+        if (!repository.isSeekPreviewEnabled() && seekPreviewLoaderLazy.isInitialized()) dropSeekPreview()
+    }
+
+    // The player goes on loading in the background: nothing is to be made of it until it is back
+    private fun dropSeekPreview() {
+        isPreviewDropped = true
+        seekPreviewLoaderLazy.value.close()
+    }
+
+    @Volatile
+    private var isPreviewDropped = false
 
     /** Returns the bar and the time to the player position after a cancelled seek, also on pause. */
     fun refreshPosition() {
@@ -2137,10 +2235,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         )
     }
 
-    fun saveCurrentSettings() {
-        if (currentUri?.let { TorrentLogic.isMagnet(it) } == true) return // a lazy item not opened yet: nothing of its own to save
-        val uri = settingsKeyFor(currentPlaylistItem(), currentUri) ?: return
-        val p = player ?: return
+    /** История и строка этого видео в базе. @return сохраненное или null, если сохранять нечего */
+    private fun savePosition(): VideoSettings? {
+        if (currentUri?.let { TorrentLogic.isMagnet(it) } == true) return null // a lazy item not opened yet: nothing of its own to save
+        val uri = settingsKeyFor(currentPlaylistItem(), currentUri) ?: return null
+        val p = player ?: return null
         updateWatchHistory()
 
         val positionToSave = if (p.isCurrentMediaItemLive) 0L else p.currentPosition
@@ -2159,6 +2258,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             subtitleTrackId = subId
         )
         viewModelScope.launch { repository.saveVideoSettings(settings) }
+        return settings
+    }
+
+    fun saveCurrentSettings() {
+        isSettingsPanelOpen = false
+        val settings = savePosition() ?: return
 
         // Выбранную вручную дорожку учитываем в статистике для других видео: один раз на видео
         // и итоговый выбор, а не каждую дорожку при переборе в OSD
@@ -2179,6 +2284,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun prepareSettingsPanel() {
+        isSettingsPanelOpen = true
         // Создаем копию текущих настроек для отката
         backupSettings = VideoSettings(
             "", 0, _inputType.value!!, _outputMode.value!!,
@@ -2190,6 +2296,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun restoreSettings() {
+        isSettingsPanelOpen = false
         setAudioDelay(backupAudioDelayMs)
         setSubtitleDelay(backupSubtitleDelayMs)
         backupSettings?.let { applySettings(it) }

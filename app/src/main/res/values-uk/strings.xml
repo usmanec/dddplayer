@@ -220,13 +220,22 @@
     <string name="swipe_pull_exit">Тягніть для виходу</string>
     <string name="swipe_release_next">Відпустіть для перемикання</string>
     <string name="swipe_release_exit">Відпустіть для виходу</string>
-    <string name="pref_speed_fps">Частота кадрів на прискоренні</string>
-    <string name="pref_speed_fps_desc">Фіксоване обмеження діє на будь-якій швидкості, Авто - лише вище 1x. Екран 60 Гц більше 60 к/с не покаже, а обмеження позбавляє декодер кадрів, які все одно викидаються. Авто починає з 60 і знижує (45, 30, 24), лише коли пристрій починає втрачати кадри. Роздільна здатність не змінюється</string>
+    <string name="pref_speed_fps">Обмеження частоти кадрів</string>
+    <string name="pref_speed_fps_desc">Екран 60 Гц більше 60 к/с не покаже, а обмеження позбавляє декодер кадрів, які все одно викидаються. Авто знижує частоту, лише коли пристрій починає втрачати кадри: показує кожен другий кадр, потім кожен третій (на 1x із 60 буде 30). Роздільна здатність не змінюється</string>
     <string name="pref_pause_dim">Затемнювати екран на паузі</string>
     <string name="pref_seek_step">Крок перемотування</string>
     <string name="pref_seek_step_desc">Наскільки зсуває одне натискання ←/→; при утриманні крок зростає</string>
     <string name="pref_seek_preview">Прев’ю під час перемотування</string>
-    <string name="pref_seek_preview_desc">Показує стрічку кадрів навколо місця, куди ви перемотуєте: MP4, MKV/WebM, HLS, DASH і торенти. Витрачає додатковий трафік і може гальмувати слабкі пристрої. Для ефіру та захищеного відео прев’ю немає. Де кадру немає, показано час</string>
+    <string name="pref_seek_preview_desc">Показує кадри того місця, куди ви перемотуєте. Для відео з мережі беруться кадри з того, що вже завантажено, без зайвого трафіку. Для ефіру та захищеного відео прев’ю немає</string>
+    <string name="pref_preview_style">Вигляд прев’ю</string>
+    <string name="pref_preview_style_desc">Один кадр і три кадри стоять на місці, стрічка рухається</string>
+    <string name="preview_style_single">Один кадр</string>
+    <string name="preview_style_sides">Три кадри</string>
+    <string name="preview_style_strip">Стрічка</string>
+    <string name="pref_online_preview">Прев’ю для онлайн-перегляду</string>
+    <string name="pref_online_preview_desc">Окремо завантажує кадри всього відео з мережі. Якщо вимкнено, прев’ю є лише в переглянутого і в того, що в буфері. Витрачає додатковий трафік і може гальмувати слабкі пристрої</string>
+    <string name="pref_alloha_preview">Прев’ю для Alloha (експериментально)</string>
+    <string name="pref_alloha_preview_desc">Коли ви зупинилися на місці перемотування, завантажує там кілька кадрів. OK — перейти, «Назад» — скасувати. Alloha може через це перервати перегляд: якщо відео зупиняється, вимкніть</string>
     <string name="pref_seek_confirm">Перемотувати після підтвердження</string>
     <string name="pref_seek_confirm_desc">Стрілки ←/→ на пульті лише вибирають місце: OK — перейти, «Назад» — скасувати. Зручно разом із прев’ю</string>
     <string name="seek_confirm_hint">OK — перейти, Назад — скасувати</string>
@@ -304,7 +313,7 @@
 
     <!-- VR Config -->
     <string name="vr_config_title">Налаштування VR</string>
-    <string name="vr_config_success">Профіль Cardboard успішно застосовано!\n\nK1: %1$.3f\nK2: %2$.3f</string>
+    <string name="vr_config_success">Застосувати цей профіль Cardboard?\n\nK1: %1$.3f\nK2: %2$.3f</string>
     <string name="vr_config_error">Помилка читання профілю Cardboard.</string>
     <string name="pref_app_language_desc">Змінити мову програми. Зміна вимагає перезапуску програми.</string>
     <string name="pref_remember_audio">Запам’ятовувати аудіодоріжку</string>
@@ -707,4 +716,18 @@
     <string name="pref_skip_silence_off">Відтворювати як є</string>
     <string name="pref_skip_silence_on">Пропускати фрагменти з тишею в аудіопотоці</string>
     <string name="pref_update_check">Перевірити оновлення</string>
+
+    <!-- Memory -->
+    <string name="settings_cat_memory">Пам\'ять</string>
+    <string name="pref_memory_now">Зайнято зараз</string>
+    <string name="pref_memory_now_desc">Скільки займає сам плеєр. На пристрої вільно %1$d з %2$d МБ. Натисніть, щоб оновити</string>
+    <string name="pref_memory_buffer_desc">Найбільше пам\'яті займає відео з мережі. Менший буфер її звільняє, але за слабкого інтернету відео частіше зупинятиметься</string>
+    <string name="pref_memory_preview_desc">Кадри для перемотування зберігаються в пам\'яті. Якщо вимкнути, вони нічого не займають</string>
+    <string name="pref_preview_memory">Пам\'ять для прев\'ю</string>
+    <string name="pref_preview_memory_desc">Що менше пам\'яті, то менше кадрів готово заздалегідь, а далекі доведеться завантажувати знову</string>
+    <string name="pref_preview_background">Зберігати прев\'ю у фоні</string>
+    <string name="pref_preview_background_desc">Поки ви в іншій програмі або в налаштуваннях, кадри залишаються в пам\'яті й готові одразу після повернення</string>
+    <string name="memory_up_to_mb">до %d МБ</string>
+    <string name="memory_auto_up_to_mb">Авто, до %d МБ</string>
+    <string name="seek_unavailable">У цьому файлі перемотування неможливе</string>
 </resources>

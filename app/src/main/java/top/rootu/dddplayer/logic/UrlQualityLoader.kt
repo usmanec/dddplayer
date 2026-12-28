@@ -66,7 +66,7 @@ class UrlQualityLoader(private val client: OkHttpClient = defaultClient()) {
         }
 
         if (qualities.isNotEmpty()) cache.put(descriptorUrl, qualities)
-        Log.d(TAG, "resolved ${qualities.size} qualities for $descriptorUrl")
+        Log.d(TAG, "resolved ${qualities.size} qualities")
         return qualities
     }
 
@@ -76,7 +76,7 @@ class UrlQualityLoader(private val client: OkHttpClient = defaultClient()) {
             val request = Request.Builder().url(descriptorUrl).get().build()
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
-                    Log.d(TAG, "HTTP ${response.code} for $descriptorUrl")
+                    Log.d(TAG, "HTTP ${response.code}")
                     return null
                 }
                 // Ответ — небольшой JSON; ссылка на само видео по ошибке не должна читаться в память целиком

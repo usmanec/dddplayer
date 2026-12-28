@@ -24,6 +24,8 @@ import kotlin.math.abs
 class HlsPreviewSource(
     private val createSource: () -> DataSource,
     private val playlist: HlsMediaPlaylist,
+    /** Segments are asked for as the player does it, without a range: the server cannot tell a preview from playback. */
+    private val likePlayer: Boolean = false,
     private val maxSegmentBytes: Int = 4 * 1024 * 1024
 ) : PreviewSource {
     private val fragments = FragmentKeyframes()
@@ -34,16 +36,22 @@ class HlsPreviewSource(
     @Volatile
     private var init: Pair<HlsMediaPlaylist.Segment, ByteArray>? = null
 
+    // The last segment read: neighbouring tiles are often in the same one
+    @Volatile
+    private var last: Pair<Int, Keyframe>? = null
+
     override fun read(positionMs: Long, isNeeded: () -> Boolean): Keyframe? {
-        readFromTable(positionMs, isNeeded)?.let { return it }
+        if (!likePlayer) readFromTable(positionMs, isNeeded)?.let { return it }
         val index = nearest(positionMs)
         // A segment may have no keyframe at all, then the next one has it
-        for (i in index..minOf(index + 1, playlist.segments.size - 1)) {
+        for (i in index..minOf(if (likePlayer) index else index + 1, playlist.segments.size - 1)) {
+            last?.takeIf { it.first == i }?.let { return it.second }
             open(playlist.segments[i], isNeeded).use { piece ->
                 KeyframeReader.read(piece)?.let {
                     // A fragmented MP4 has times of its own, in TS they are counted from the first frame
                     val offsetUs = it.timeUs.takeIf { time -> time in 0..playlist.segments[i].durationUs } ?: 0L
                     return Keyframe(it.format, it.data, playlist.segments[i].relativeStartTimeUs + offsetUs, piece.bytesRead)
+                        .also { frame -> last = i to frame }
                 }
             }
         }
@@ -103,7 +111,13 @@ class HlsPreviewSource(
         val hasRange = segment.byteRangeLength != C.LENGTH_UNSET.toLong()
         val spec = DataSpec.Builder().setUri(UriUtil.resolveToUri(playlist.baseUri, segment.url))
             .setPosition((if (hasRange) segment.byteRangeOffset else 0L) + position)
-            .setLength(if (hasRange) minOf(segment.byteRangeLength - position, limit) else limit)
+            .setLength(
+                when {
+                    likePlayer -> segment.byteRangeLength
+                    hasRange -> minOf(segment.byteRangeLength - position, limit)
+                    else -> limit
+                }
+            )
             .build()
         val source = createSource()
         try {

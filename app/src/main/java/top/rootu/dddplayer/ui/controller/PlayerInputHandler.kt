@@ -57,6 +57,8 @@ class PlayerInputHandler(
     private var confirmDownTime = -1L
     private var confirmEventTime = 0L
 
+    private fun needsConfirm() = repo.isSeekConfirmEnabled() || viewModel.isSeekWaitingForPreview
+
     private fun currentMediaId() = viewModel.player?.currentMediaItem?.mediaId
 
     /** Another video has started: the chosen moment has nothing to do with it. */
@@ -66,7 +68,7 @@ class PlayerInputHandler(
 
     /** There is no way to confirm a seek in the PiP window. */
     fun onEnterPictureInPicture() {
-        if (repo.isSeekConfirmEnabled()) cancelPendingSeek()
+        if (needsConfirm()) cancelPendingSeek()
     }
 
     /** The video stays where it is, the seek overlay goes away. */
@@ -314,11 +316,11 @@ class PlayerInputHandler(
         viewModel.isUserInteracting = true
         ui.seekBar.progress = target.toInt()
         ui.updateTimeLabels(target, duration, speed, isLive, liveOffset)
-        ui.showSeekOverlay(pendingSeekDelta, target, duration, isLive, liveOffset, needsConfirm = repo.isSeekConfirmEnabled())
+        ui.showSeekOverlay(pendingSeekDelta, target, duration, isLive, liveOffset, needsConfirm = needsConfirm())
 
         // Планируем выполнение seek через seekDelay
         // Если пользователь нажмет еще раз до этого времени, таймер сбросится
-        if (repo.isSeekConfirmEnabled()) performSeekHandler.postDelayed(cancelSeekRunnable, CONFIRM_TIMEOUT_MS)
+        if (needsConfirm()) performSeekHandler.postDelayed(cancelSeekRunnable, CONFIRM_TIMEOUT_MS)
         else performSeekHandler.postDelayed(performSeekRunnable, seekDelay)
         return true
     }

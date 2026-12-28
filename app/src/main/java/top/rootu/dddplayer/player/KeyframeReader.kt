@@ -28,7 +28,9 @@ class Keyframe(
     /** Its place in the video. [KeyframeReader] counts from the beginning of the piece it reads. */
     val timeUs: Long,
     /** How much was downloaded for it. */
-    val cost: Int = data.size
+    val cost: Int = data.size,
+    /** The player has loaded everything between it and the keyframe before. */
+    val follows: Boolean = false
 )
 
 /** Where the frames for seek previews come from. */
@@ -116,12 +118,9 @@ internal class KeyframeOutput : ExtractorOutput {
 
     private inner class Track(private val isVideo: Boolean) : TrackOutput {
         private var format: Format? = null
-        private var data = ByteArray(if (isVideo) 256 * 1024 else 4 * 1024)
-        private var size = 0
+        private val samples = SampleBuffer(if (isVideo) 256 * 1024 else 4 * 1024)
 
-        fun clear() {
-            size = 0
-        }
+        fun clear() = samples.clear()
 
         override fun format(format: Format) {
             if (!isVideo || !MimeTypes.isVideo(format.sampleMimeType)) return
@@ -130,39 +129,24 @@ internal class KeyframeOutput : ExtractorOutput {
         }
 
         override fun sampleData(input: DataReader, length: Int, allowEndOfInput: Boolean, sampleDataPart: Int): Int {
-            reserve(length)
-            val count = input.read(data, size, length)
-            if (count == C.RESULT_END_OF_INPUT) {
-                if (allowEndOfInput) return count
-                throw EOFException()
-            }
-            size += count
+            // Sound is only skipped, there is no need to keep it
+            if (!isVideo) clear()
+            val count = samples.read(input, length)
+            if (count == C.RESULT_END_OF_INPUT && !allowEndOfInput) throw EOFException()
             return count
         }
 
         override fun sampleData(data: ParsableByteArray, length: Int, sampleDataPart: Int) {
-            reserve(length)
-            data.readBytes(this.data, size, length)
-            size += length
-        }
-
-        private fun reserve(length: Int) {
-            // Sound is only skipped, there is no need to keep it
-            if (!isVideo) size = 0
-            if (size + length > data.size) data = data.copyOf(maxOf(size + length, data.size * 2))
+            if (!isVideo) clear()
+            samples.append(data, length)
         }
 
         override fun sampleMetadata(timeUs: Long, flags: Int, size: Int, offset: Int, cryptoData: TrackOutput.CryptoData?) {
             if (!isVideo) return
-            val end = this.size - offset
-            val start = end - size
             val format = format
-            if (keyframe == null && format != null && start >= 0 && flags and C.BUFFER_FLAG_KEY_FRAME != 0) {
-                keyframe = Keyframe(format, data.copyOfRange(start, end), timeUs)
-            }
-            // What belongs to the next frame stays
-            System.arraycopy(data, end, data, 0, offset)
-            this.size = offset
+            val isWanted = keyframe == null && format != null && flags and C.BUFFER_FLAG_KEY_FRAME != 0
+            val data = samples.take(size, offset, isWanted) ?: return
+            keyframe = Keyframe(format!!, data, timeUs)
         }
     }
 }

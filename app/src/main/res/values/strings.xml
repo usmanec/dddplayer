@@ -244,13 +244,22 @@
     <string name="swipe_pull_exit">Pull to exit</string>
     <string name="swipe_release_next">Release to switch</string>
     <string name="swipe_release_exit">Release to exit</string>
-    <string name="pref_speed_fps">Frame rate when sped up</string>
-    <string name="pref_speed_fps_desc">Fixed limits apply at any speed, Auto only above 1x. A 60 Hz screen shows at most 60 fps, and the limit spares the decoder the frames it would throw away anyway. Auto starts at 60 and lowers it (45, 30, 24) only when the device starts dropping frames. Resolution is not changed</string>
+    <string name="pref_speed_fps">Frame rate limit</string>
+    <string name="pref_speed_fps_desc">A 60 Hz screen shows at most 60 fps, and the limit spares the decoder the frames it would throw away anyway. Auto lowers the rate only when the device starts dropping frames: it shows every second frame, then every third (at 1x 60 becomes 30). Resolution is not changed</string>
     <string name="pref_pause_dim">Dim screen on pause</string>
     <string name="pref_seek_step">Seek step</string>
     <string name="pref_seek_step_desc">How far one LEFT/RIGHT press moves; holding the button speeds it up</string>
     <string name="pref_seek_preview">Preview while seeking</string>
-    <string name="pref_seek_preview_desc">Shows a film strip of frames around the moment you seek to: MP4, MKV/WebM, HLS, DASH and torrents. Uses extra traffic and may slow down weak devices. No previews for live streams and protected video. Where there is no frame, the time is shown</string>
+    <string name="pref_seek_preview_desc">Shows frames around the moment you seek to. Online video gives frames of what is already loaded, without extra traffic. No previews for live streams and protected video</string>
+    <string name="pref_preview_style">Preview look</string>
+    <string name="pref_preview_style_desc">A single frame and three frames stay in place, the strip slides</string>
+    <string name="preview_style_single">Single frame</string>
+    <string name="preview_style_sides">Three frames</string>
+    <string name="preview_style_strip">Sliding strip</string>
+    <string name="pref_online_preview">Previews for online video</string>
+    <string name="pref_online_preview_desc">Loads frames of the whole online video separately. If off, only what you have watched and what is in the buffer has previews. Uses extra traffic and may slow down weak devices</string>
+    <string name="pref_alloha_preview">Previews for Alloha (experimental)</string>
+    <string name="pref_alloha_preview_desc">After you stop seeking, loads a few frames at that place. OK goes there, Back cancels. Alloha may block playback for this: if the video stops, turn it off</string>
     <string name="pref_seek_confirm">Seek after confirmation</string>
     <string name="pref_seek_confirm_desc">On the remote ←/→ only choose the moment: OK goes there, Back cancels. Handy with previews</string>
     <string name="seek_confirm_hint">OK — go, Back — cancel</string>
@@ -336,7 +345,7 @@
 
     <!-- VR Config -->
     <string name="vr_config_title">VR Setup</string>
-    <string name="vr_config_success">Cardboard profile applied successfully!\n\nK1: %1$.3f\nK2: %2$.3f</string>
+    <string name="vr_config_success">Apply this Cardboard profile?\n\nK1: %1$.3f\nK2: %2$.3f</string>
     <string name="vr_config_error">Error reading Cardboard profile.</string>
     <string name="pref_remember_audio">Remember audio track</string>
     <string name="pref_dv_mode_desc">How to play Dolby Vision. Dolby Vision: with the DV decoder. Auto: DV if the screen and decoder support it, otherwise HDR10/HLG. HDR10/HLG: only the base layer, helps with a black screen (often Profile 7). Dolby Vision (P7 → P8.1): Profile 7 films (UHD Blu-ray remuxes) are converted to Profile 8.1 and play in DV on devices without Profile 7 support.</string>
@@ -726,4 +735,18 @@
     <string name="track_number">Track %1$d</string>
     <string name="storage_permission_denied">Storage permission denied. Some files may not play.</string>
     <string name="update_no_changelog">No changelog provided.</string>
+
+    <!-- Memory -->
+    <string name="settings_cat_memory">Memory</string>
+    <string name="pref_memory_now">In use now</string>
+    <string name="pref_memory_now_desc">What the player itself takes. The device has %1$d MB of %2$d MB free. Press to refresh</string>
+    <string name="pref_memory_buffer_desc">Video from the network takes the most memory. A smaller buffer frees it, but on a weak connection the video will stop more often</string>
+    <string name="pref_memory_preview_desc">Frames for seeking are kept in memory. Turned off, they take nothing</string>
+    <string name="pref_preview_memory">Memory for previews</string>
+    <string name="pref_preview_memory_desc">With less memory fewer frames are ready in advance, and distant ones are loaded again</string>
+    <string name="pref_preview_background">Keep previews in the background</string>
+    <string name="pref_preview_background_desc">While you are in another app or in the settings, the frames stay in memory and are ready when you come back</string>
+    <string name="memory_up_to_mb">up to %d MB</string>
+    <string name="memory_auto_up_to_mb">Auto, up to %d MB</string>
+    <string name="seek_unavailable">This file cannot be seeked</string>
 </resources>
