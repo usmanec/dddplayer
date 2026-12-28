@@ -179,6 +179,11 @@ class PlayerManager(
     @Volatile
     var requestedSpeed = 1f
 
+    /** Декодер не успевает: придержать скорость, выбранная ([requestedSpeed]) не меняется. Вызывается из потока плеера. */
+    private fun holdSpeed(requested: Float, speed: Float) {
+        audioRefreshHandler.post { if (requestedSpeed == requested) exoPlayer?.setPlaybackSpeed(speed) }
+    }
+
     /**
      * Смену скорости при битстриме берет на себя SpeedDecodeSink: звук декодируется и ускоряется сам
      * (число каналов - настройка "Каналы при ускорении"), вопрос о выключении проброса не нужен.
@@ -641,7 +646,9 @@ class PlayerManager(
                         .setMaxDroppedFramesToNotify(DefaultRenderersFactory.MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY),
                     mapDvToHevc,
                     settingsRepo.getSpeedFps(),
-                    failedVideoDecoders
+                    failedVideoDecoders,
+                    { requestedSpeed },
+                    ::holdSpeed
                 )
             }
 

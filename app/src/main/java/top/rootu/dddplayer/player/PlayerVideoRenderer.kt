@@ -13,6 +13,7 @@ import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
 import top.rootu.dddplayer.data.SettingsRepository
 import top.rootu.dddplayer.logic.DolbyVisionLogic
 import top.rootu.dddplayer.logic.HighSpeedFrameLogic
+import top.rootu.dddplayer.logic.SpeedGovernor
 import java.nio.ByteBuffer
 
 /**
@@ -36,7 +37,11 @@ class PlayerVideoRenderer(
     /** Предел частоты кадров из настроек: авто ([HighSpeedFrameLogic.DropDetector]), выкл или фиксированный предел */
     private val speedFps: Int,
     /** Декодеры, упавшие в ходе декодирования текущего видео (в отличие от configure, сам Media3 их не обходит) */
-    private val excludedDecoders: Set<String> = emptySet()
+    private val excludedDecoders: Set<String> = emptySet(),
+    /** Скорость, выбранная пользователем: фактическая может быть ниже, см. [onHoldSpeed] */
+    private val requestedSpeed: () -> Float,
+    /** Декодер не успевает: просит плеер идти с этой скоростью (из потока воспроизведения), см. [SpeedGovernor] */
+    private val onHoldSpeed: (requested: Float, speed: Float) -> Unit
 ) : MediaCodecVideoRenderer(builder) {
 
     override fun supportsFormat(mediaCodecSelector: MediaCodecSelector, format: Format): Int =
@@ -74,6 +79,7 @@ class PlayerVideoRenderer(
         }
     }
 
+    private val speedGovernor = SpeedGovernor()
     private val dropDetector = HighSpeedFrameLogic.DropDetector()
     private val showGrid = HighSpeedFrameLogic.ShowGrid()
     private val decodeBudget = HighSpeedFrameLogic.DecodeBudget()
@@ -185,7 +191,10 @@ class PlayerVideoRenderer(
             positionUs, elapsedRealtimeUs, codec, buffer, bufferIndex, bufferFlags, sampleCount,
             bufferPresentationTimeUs, isDecodeOnlyBuffer, isLastBuffer, format
         )
-        if (processed) lastShownPtsUs = bufferPresentationTimeUs
+        if (processed) {
+            lastShownPtsUs = bufferPresentationTimeUs
+            if (state == STATE_STARTED && speedFps == SettingsRepository.SPEED_FPS_AUTO) holdSpeed(positionUs - bufferPresentationTimeUs)
+        }
         if (!isDecodeOnlyBuffer && decoderCounters.skippedOutputBufferCount > skippedBefore) {
             showGrid.onSameRefresh(bufferPresentationTimeUs, playbackSpeed, capFps, frameRate())
         }
@@ -196,9 +205,17 @@ class PlayerVideoRenderer(
     override fun shouldDropOutputBuffer(earlyUs: Long, elapsedRealtimeUs: Long, isLastBuffer: Boolean): Boolean =
         !dropDetector.onlyReferences && super.shouldDropOutputBuffer(earlyUs, elapsedRealtimeUs, isLastBuffer)
 
+    private fun holdSpeed(lateUs: Long) {
+        val requested = requestedSpeed()
+        speedGovernor.onFrame(
+            requested, (lateUs / 1000 / playbackSpeed).toLong(), SystemClock.elapsedRealtime(), dropDetector.onlyReferences
+        )?.let { onHoldSpeed(requested, it) }
+    }
+
     override fun onPositionReset(positionUs: Long, joining: Boolean, sampleStreamWasReset: Boolean) {
         super.onPositionReset(positionUs, joining, sampleStreamWasReset)
         dropDetector.onPositionReset(SystemClock.elapsedRealtime())
+        speedGovernor.onPositionReset()
         av1Parser.reset()
         hasNonReference = false
         showGrid.reset()
@@ -210,9 +227,10 @@ class PlayerVideoRenderer(
     private fun capFps(): Float = when {
         speedFps == SettingsRepository.SPEED_FPS_AUTO ->
             dropDetector.capFps(
-                playbackSpeed, SystemClock.elapsedRealtime(), decoderCounters.droppedBufferCount,
+                requestedSpeed(), SystemClock.elapsedRealtime(), decoderCounters.droppedBufferCount,
                 // На 1x режем, только если это облегчит декодер: иначе он все равно разбирает все кадры
-                if (playbackSpeed > 1f || hasNonReference) frameRate() else 0f
+                if (requestedSpeed() > 1f || hasNonReference) frameRate() else 0f,
+                speedGovernor.isHolding
             )
         speedFps > 0 -> speedFps.toFloat()
         else -> 0f

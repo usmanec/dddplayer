@@ -173,9 +173,10 @@ object HighSpeedFrameLogic {
 
         /**
          * @param frameRate частота видео; 0 - неизвестна (на 1x тогда без ограничения)
+         * @param slowed скорость придержана ([SpeedGovernor]): ступени выше не пробуем, пока она не вернется
          * @return предел к/с на экране, 0 - без ограничения
          */
-        fun capFps(speed: Float, nowMs: Long, droppedTotal: Int, frameRate: Float): Float {
+        fun capFps(speed: Float, nowMs: Long, droppedTotal: Int, frameRate: Float, slowed: Boolean = false): Float {
             if (speed != this.speed) {
                 this.speed = speed
                 level = 0
@@ -188,12 +189,12 @@ object HighSpeedFrameLogic {
             val fullFps = frameRate * speed
             // Ступень могла остаться от прошлого видео, где кадров в секунду больше
             if (fullFps > 0f) while (level > 0 && !(cap(level, fullFps) != null || onlyReferences && exists(level, fullFps))) level--
-            update(nowMs, droppedTotal, fullFps)
+            update(nowMs, droppedTotal, fullFps, slowed)
             onlyReferences = level > 0 && cap(level, fullFps) == null && exists(level, fullFps)
             return if (onlyReferences) CAP_LEVELS[0] else cap(level, fullFps) ?: 0f
         }
 
-        private fun update(nowMs: Long, droppedTotal: Int, fullFps: Float) {
+        private fun update(nowMs: Long, droppedTotal: Int, fullFps: Float, slowed: Boolean) {
             if (nowMs < settleUntilMs) return
             if (windowStartMs < 0) startWindow(nowMs, droppedTotal)
             val drops = droppedTotal - windowStartDrops
@@ -209,7 +210,7 @@ object HighSpeedFrameLogic {
                     probeDelayMs = PROBE_MIN_MS
                     nextProbeMs = if (level == 0) Long.MAX_VALUE else nowMs + probeDelayMs
                 }
-                !probing && level > 0 && nowMs >= maxOf(nextProbeMs, graceUntilMs) -> {
+                !probing && !slowed && level > 0 && nowMs >= maxOf(nextProbeMs, graceUntilMs) -> {
                     level--
                     probeStartMs = nowMs
                     badWindows = 0
