@@ -12,7 +12,7 @@ import kotlin.math.abs
 object HighSpeedFrameLogic {
 
     /**
-     * Ступени ограничения. Экран 60 Гц больше 60 к/с не покажет, но без ограничения декодер на 2x разбирает
+     * Ступени ограничения, когда частота видео неизвестна; 60 - первая на ускорении всегда. Экран 60 Гц больше 60 к/с не покажет, но без ограничения декодер на 2x разбирает
      * все 120: на 60 у H.264 лишние кадры отбрасываются до декодера, нагрузка вдвое меньше, на экране то же.
      */
     val CAP_LEVELS = floatArrayOf(60f, 45f, 30f, 24f)
@@ -125,23 +125,29 @@ object HighSpeedFrameLogic {
     }
 
     /**
-     * Ступень ограничения из [CAP_LEVELS]. На ускорении сразу 60: экран 60 Гц больше не покажет, а декодеру
-     * легче. На 1x и медленнее сначала без ограничения, ступень - вдвое реже, но не ниже [MIN_FPS]: показ через
-     * кадр ровный, а 45 из 60 дергались бы; фильмы 24-30 к/с не трогаем.
-     * Каждый раз, когда за окно [WINDOW_MS] выброшено [DROPS] кадров и больше, опускается на следующую.
-     * С ограничением сбросов нет, поэтому обратно (до 60) поднимаемся пробой: через [PROBE_MIN_MS] на ступень
+     * Ступень ограничения. На ускорении сразу 60: экран 60 Гц больше не покажет, а декодеру легче; на 1x и
+     * медленнее сначала без ограничения. Ниже - каждый второй кадр, третий и так далее, но не реже [MIN_FPS]: такой
+     * показ ровный, а 45 из 60 дергались бы. Фильмы 24-30 к/с на 1x поэтому не трогаем. Частота неизвестна -
+     * ступени [CAP_LEVELS] (на 1x без ограничения).
+     *
+     * Опускаемся, когда [BAD_WINDOWS] окна [WINDOW_MS] подряд выброшено [DROPS] кадров и больше: один рывок, даже на границе двух окон,
+     * (сборка мусора, фоновая работа бокса) не повод полминуты показывать половину кадров. Первые [GRACE_MS] после
+     * старта, перемотки или смены скорости сбросы не считаются: 4K на S905X4 в это время дергается и там, где
+     * дальше идет ровно. Если за окно выброшено [COLLAPSE_DROPS] и больше, декодер не тянет совсем (4K60 на 2x):
+     * опускаемся сразу на две ступени, не дожидаясь.
+     * С ограничением сбросов нет, поэтому обратно поднимаемся пробой: через [PROBE_MIN_MS] на ступень
      * выше. Пошли сбросы - сразу назад, а следующая проба вдвое позже (до [PROBE_MAX_MS]); продержались
      * [PROBE_OK_MS] - ступень остается.
-     * Первые [GRACE_MS] после старта, перемотки или смены скорости сбросы не считаются: там они бывают
-     * и на легких файлах. После смены ступени - [SETTLE_MS]: декодер еще дорабатывает старую очередь,
-     * и без паузы ступени проскакивались бы.
+     * После смены ступени - [SETTLE_MS]: декодер еще дорабатывает старую очередь, и без паузы ступени проскакивались бы.
      */
     class DropDetector {
         private var speed = 1f
         private var level = 0
         private var windowStartMs = -1L
         private var windowStartDrops = 0
+        private var badWindows = 0
         private var graceUntilMs = -1L
+        private var settleUntilMs = -1L
         private var probeDelayMs = PROBE_MIN_MS
         private var nextProbeMs = Long.MAX_VALUE
         private var probeStartMs = -1L
@@ -149,6 +155,7 @@ object HighSpeedFrameLogic {
         /** Старт или перемотка: ступень сохраняется, сбросы снова не считаются [GRACE_MS]. */
         fun onPositionReset(nowMs: Long) {
             windowStartMs = -1
+            badWindows = 0
             graceUntilMs = nowMs + GRACE_MS
         }
 
@@ -163,34 +170,55 @@ object HighSpeedFrameLogic {
                 probeDelayMs = PROBE_MIN_MS
                 nextProbeMs = Long.MAX_VALUE
                 probeStartMs = -1
+                settleUntilMs = -1
                 onPositionReset(nowMs)
             }
-            // Ступень могла остаться от ролика 120 к/с: для 60 к/с она слишком низкая
-            while (speed <= 1f && level > 1 && frameRate > 0f && frameRate * speed / (1 shl level) < MIN_FPS) level--
-            if (nowMs < graceUntilMs) return cap(frameRate * speed)
-            if (windowStartMs < 0 || nowMs - windowStartMs > WINDOW_MS) startWindow(nowMs, droppedTotal)
+            val fullFps = frameRate * speed
+            // Ступень могла остаться от прошлого видео, где кадров в секунду больше
+            if (fullFps > 0f) while (level > 0 && cap(level, fullFps) == null) level--
+            update(nowMs, droppedTotal, fullFps)
+            return cap(level, fullFps) ?: 0f
+        }
 
-            if (droppedTotal - windowStartDrops >= DROPS) {
-                if (probeStartMs >= 0) {
-                    // Проба не удалась
+        private fun update(nowMs: Long, droppedTotal: Int, fullFps: Float) {
+            if (nowMs < settleUntilMs) return
+            if (windowStartMs < 0) startWindow(nowMs, droppedTotal)
+            val drops = droppedTotal - windowStartDrops
+            val probing = probeStartMs >= 0
+            when {
+                drops >= COLLAPSE_DROPS -> stepDown(2, nowMs, fullFps)
+                probing && drops >= DROPS -> stepDown(1, nowMs, fullFps)
+                probing && nowMs - probeStartMs >= PROBE_OK_MS -> {
                     probeStartMs = -1
-                    probeDelayMs = minOf(probeDelayMs * 2, PROBE_MAX_MS)
+                    probeDelayMs = PROBE_MIN_MS
+                    nextProbeMs = if (level == 0) Long.MAX_VALUE else nowMs + probeDelayMs
                 }
-                if (canStepDown(frameRate * speed)) level++
-                nextProbeMs = nowMs + probeDelayMs
-                // Новая ступень оценивается с чистого окна после паузы
-                windowStartMs = -1
-                graceUntilMs = nowMs + SETTLE_MS
-            } else if (probeStartMs >= 0 && nowMs - probeStartMs >= PROBE_OK_MS) {
-                probeStartMs = -1
-                probeDelayMs = PROBE_MIN_MS
-                nextProbeMs = if (level == 0) Long.MAX_VALUE else nowMs + probeDelayMs
-            } else if (level > 0 && probeStartMs < 0 && nowMs >= nextProbeMs) {
-                level--
-                probeStartMs = nowMs
-                startWindow(nowMs, droppedTotal)
+                !probing && level > 0 && nowMs >= nextProbeMs -> {
+                    level--
+                    probeStartMs = nowMs
+                    badWindows = 0
+                    startWindow(nowMs, droppedTotal)
+                }
+                nowMs - windowStartMs >= WINDOW_MS -> {
+                    badWindows = if (drops >= DROPS && nowMs >= graceUntilMs) badWindows + 1 else 0
+                    startWindow(nowMs, droppedTotal)
+                    if (badWindows >= BAD_WINDOWS) stepDown(1, nowMs, fullFps)
+                }
             }
-            return cap(frameRate * speed)
+        }
+
+        private fun stepDown(steps: Int, nowMs: Long, fullFps: Float) {
+            if (probeStartMs >= 0) {
+                // Проба не удалась
+                probeStartMs = -1
+                probeDelayMs = minOf(probeDelayMs * 2, PROBE_MAX_MS)
+            }
+            repeat(steps) { if (cap(level + 1, fullFps) != null) level++ }
+            nextProbeMs = nowMs + probeDelayMs
+            // Новая ступень оценивается с чистого окна после паузы
+            windowStartMs = -1
+            badWindows = 0
+            settleUntilMs = nowMs + SETTLE_MS
         }
 
         private fun startWindow(nowMs: Long, droppedTotal: Int) {
@@ -198,22 +226,24 @@ object HighSpeedFrameLogic {
             windowStartDrops = droppedTotal
         }
 
-        private fun canStepDown(fullFps: Float): Boolean =
-            if (speed > 1f) level < CAP_LEVELS.size - 1 else fullFps / (2 shl level) >= MIN_FPS
-
-        private fun cap(fullFps: Float): Float {
-            if (speed > 1f) return CAP_LEVELS[level]
-            // Ступень могла остаться от другого видео: фильм 24-30 к/с после ролика 60 к/с не режем
-            val fps = fullFps / (1 shl level)
-            return if (level > 0 && fps >= MIN_FPS) fps else 0f
+        /** @param fullFps кадров в секунду на экране без ограничения. @return null - такой ступени нет */
+        private fun cap(level: Int, fullFps: Float): Float? {
+            if (level == 0) return if (speed > 1f) CAP_LEVELS[0] else 0f
+            if (fullFps <= 0f) return if (speed > 1f) CAP_LEVELS.getOrNull(level) else null
+            // На ускорении первая ступень - уже ниже 60
+            var every = 2
+            while (speed > 1f && fullFps / every > CAP_LEVELS[0] * 0.95f) every++
+            return (fullFps / (every + level - 1)).takeIf { it >= MIN_FPS }
         }
 
         private companion object {
-            const val GRACE_MS = 5000L
+            const val GRACE_MS = 10_000L
             const val SETTLE_MS = 2000L
             const val WINDOW_MS = 2000L
             const val DROPS = 10
-            const val MIN_FPS = 20f
+            const val BAD_WINDOWS = 3
+            const val COLLAPSE_DROPS = 80
+            const val MIN_FPS = 22f
             const val PROBE_MIN_MS = 30_000L
             const val PROBE_MAX_MS = 120_000L
             const val PROBE_OK_MS = 10_000L

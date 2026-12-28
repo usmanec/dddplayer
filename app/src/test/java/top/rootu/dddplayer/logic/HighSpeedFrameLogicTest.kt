@@ -76,37 +76,6 @@ class HighSpeedFrameLogicTest {
         assertEquals(60f, estimator.fps, 1f)
     }
 
-    @Test
-    fun `cap starts at 60 and steps down on drops`() {
-        val detector = HighSpeedFrameLogic.DropDetector()
-        // На 1x без ограничения
-        assertEquals(0f, detector.capFps(1f, 0, 0, 60f))
-        // На ускорении сразу 60; сбросы на старте (первые 5 с) не считаются
-        assertEquals(60f, detector.capFps(2f, 0, 0, 60f))
-        assertEquals(60f, detector.capFps(2f, 4000, 15, 60f))
-        // Редкие сбросы (2 за окно) - остаемся на 60
-        assertEquals(60f, detector.capFps(2f, 5000, 15, 60f))
-        assertEquals(60f, detector.capFps(2f, 5500, 17, 60f))
-        assertEquals(60f, detector.capFps(2f, 6000, 19, 60f))
-        // 10 сбросов за окно - 45
-        assertEquals(45f, detector.capFps(2f, 6500, 29, 60f))
-        // 2 с после смены ступени сбросы (хвост старой очереди) не считаются
-        assertEquals(45f, detector.capFps(2f, 7500, 60, 60f))
-        // Дальше снова сбросы - 30, 24 и ниже не идем
-        assertEquals(45f, detector.capFps(2f, 8600, 60, 60f))
-        assertEquals(30f, detector.capFps(2f, 9000, 70, 60f))
-        assertEquals(30f, detector.capFps(2f, 11_500, 80, 60f))
-        assertEquals(24f, detector.capFps(2f, 12_000, 90, 60f))
-        assertEquals(24f, detector.capFps(2f, 14_500, 90, 60f))
-        assertEquals(24f, detector.capFps(2f, 15_000, 100, 60f))
-        // Перемотка ступень не сбрасывает
-        detector.onPositionReset(20_000)
-        assertEquals(24f, detector.capFps(2f, 20_500, 200, 60f))
-        // Смена скорости - снова 60
-        assertEquals(60f, detector.capFps(1.5f, 21_000, 200, 60f))
-        assertEquals(0f, detector.capFps(1f, 22_000, 300, 60f))
-    }
-
     /** Номера декодированных и показанных кадров, как в PlayerVideoRenderer. */
     private fun play(
         fps: Float, speed: Float, cap: Float, ptsUs: (Int) -> Long = { (it * 1_000_000L / fps).toLong() },
@@ -229,74 +198,94 @@ class HighSpeedFrameLogicTest {
         }
     }
 
-    @Test
-    fun `at 1x cap is half the rate and only after drops`() {
-        fun afterDrops(fps: Float, speed: Float = 1f): Float {
-            val detector = HighSpeedFrameLogic.DropDetector()
-            assertEquals(0f, detector.capFps(speed, 0, 0, fps))
-            detector.onPositionReset(0)
-            assertEquals(0f, detector.capFps(speed, 4000, 50, fps))
-            assertEquals(0f, detector.capFps(speed, 5000, 50, fps))
-            return detector.capFps(speed, 6000, 60, fps)
+    /** Проигрывает секунды по полсекунды; [drops] - сбросов за секунду. */
+    private class Player(val speed: Float, var fps: Float) {
+        val detector = HighSpeedFrameLogic.DropDetector()
+        var now = 0L
+        var dropped = 0
+        init { detector.onPositionReset(0) }
+        fun run(seconds: Int, drops: Int = 0): Float {
+            var cap = 0f
+            repeat(seconds * 2) {
+                now += 500
+                dropped += drops / 2
+                cap = detector.capFps(speed, now, dropped, fps)
+            }
+            return cap
         }
-        assertEquals(30f, afterDrops(60f))
-        assertEquals(25f, afterDrops(50f))
-        assertEquals(60f, afterDrops(120f))
-        // Фильмы и неизвестная частота - без ограничения
-        assertEquals(0f, afterDrops(24f))
-        assertEquals(0f, afterDrops(30f))
-        assertEquals(0f, afterDrops(0f))
-        assertEquals(0f, afterDrops(60f, 0.5f))
     }
 
     @Test
-    fun `at 1x half rate holds and probes back`() {
-        val detector = HighSpeedFrameLogic.DropDetector()
-        detector.onPositionReset(0)
-        detector.capFps(1f, 5000, 0, 60f)
-        assertEquals(30f, detector.capFps(1f, 6000, 10, 60f))
-        // Ниже не опускаемся
-        assertEquals(30f, detector.capFps(1f, 8500, 10, 60f))
-        assertEquals(30f, detector.capFps(1f, 9000, 40, 60f))
-        // Следующее видео - фильм: ступень от прошлого на него не действует
-        assertEquals(0f, detector.capFps(1f, 9500, 40, 30f))
-        assertEquals(0f, detector.capFps(1f, 9500, 40, 25f))
-        // Ступень от 120 к/с (30 из 120) не мешает ролику 60 к/с
-        val fast = HighSpeedFrameLogic.DropDetector()
-        fast.onPositionReset(0)
-        fast.capFps(1f, 5000, 0, 120f)
-        assertEquals(60f, fast.capFps(1f, 6000, 10, 120f))
-        fast.capFps(1f, 8500, 10, 120f)
-        assertEquals(30f, fast.capFps(1f, 9000, 20, 120f))
-        assertEquals(30f, fast.capFps(1f, 9500, 20, 60f))
-        // Проба через 30 с: снова без ограничения
-        assertEquals(30f, detector.capFps(1f, 38_000, 40, 60f))
-        assertEquals(0f, detector.capFps(1f, 39_500, 40, 60f))
+    fun `steady drops step down evenly`() {
+        fun levels(speed: Float, fps: Float): List<Float> {
+            val player = Player(speed, fps)
+            val caps = mutableListOf(player.run(9))
+            repeat(60) { caps += player.run(1, 10) }
+            return caps.distinct()
+        }
+        assertEquals(listOf(60f, 40f, 30f, 24f), levels(2f, 60f))
+        assertEquals(listOf(60f, 45f, 30f, 22.5f), levels(1.5f, 60f))
+        assertEquals(listOf(60f, 37.5f, 25f), levels(1.25f, 60f))
+        assertEquals(listOf(60f, 50f, 100 / 3f, 25f), levels(2f, 50f))
+        assertEquals(listOf(60f, 24f), levels(2f, 24f))
+        assertEquals(listOf(0f, 30f), levels(1f, 60f))
+        assertEquals(listOf(0f, 25f), levels(1f, 50f))
+        // Фильмы на 1x не трогаем
+        assertEquals(listOf(0f), levels(1f, 30f))
+        assertEquals(listOf(0f), levels(1f, 24f))
+        // Частота неизвестна
+        assertEquals(listOf(60f, 45f, 30f, 24f), levels(2f, 0f))
+        assertEquals(listOf(0f), levels(1f, 0f))
     }
 
     @Test
-    fun `probe goes back up to 60 and backs off after failure`() {
-        val detector = HighSpeedFrameLogic.DropDetector()
-        var t = 0L
-        var drops = 0
-        fun step(newDrops: Int = 0): Float { t += 500; drops += newDrops; return detector.capFps(2f, t, drops, 60f) }
-        detector.capFps(2f, t, drops, 60f)
-        repeat(10) { assertEquals(60f, step()) } // пауза после старта
-        assertEquals(45f, step(10))
-        repeat(4) { assertEquals(45f, step()) } // пауза после смены ступени
-        assertEquals(30f, step(10))
-        // Через 30 с проба на 45; сбросы - назад на 30
-        repeat(59) { assertEquals(30f, step()) }
-        assertEquals(45f, step())
-        assertEquals(30f, step(10))
-        // Следующая проба только через 60 с; продержались 10 с - остаемся на 45
-        repeat(119) { assertEquals(30f, step()) }
-        assertEquals(45f, step())
-        repeat(20) { assertEquals(45f, step()) }
-        // Через 30 с проба на 60 и удачная; выше 60 не пробуем
-        repeat(59) { assertEquals(45f, step()) }
-        assertEquals(60f, step())
-        repeat(300) { assertEquals(60f, step()) }
+    fun `a single burst or a rough start is not a reason to step down`() {
+        for ((speed, cap) in listOf(1f to 0f, 1.25f to 60f)) {
+            val player = Player(speed, 60f)
+            // Как на S905X4: первые 8 с дергается, потом ровно, изредка рывок
+            assertEquals(cap, player.run(8, 20))
+            assertEquals(cap, player.run(10))
+            assertEquals(cap, player.run(1, 40))
+            assertEquals(cap, player.run(30))
+        }
+    }
+
+    @Test
+    fun `collapse steps down at once even at the start`() {
+        val player = Player(2f, 60f)
+        assertEquals(30f, player.run(2, 80))
+        // Хвост старой очереди ступень не роняет, перемотка ее не сбрасывает
+        assertEquals(30f, player.run(1, 60))
+        player.detector.onPositionReset(player.now)
+        assertEquals(30f, player.run(5))
+    }
+
+    @Test
+    fun `probe goes back up and backs off after failure`() {
+        val player = Player(2f, 60f)
+        assertEquals(30f, player.run(2, 80))
+        assertEquals(30f, player.run(29))
+        // Проба на 40, сбросы - сразу назад; следующая через минуту
+        assertEquals(40f, player.run(1))
+        assertEquals(30f, player.run(1, 20))
+        assertEquals(30f, player.run(58))
+        assertEquals(40f, player.run(12))
+        // Удачная: через 30 с проба на 60, выше не пробуем
+        assertEquals(60f, player.run(35))
+        assertEquals(60f, player.run(200))
+    }
+
+    @Test
+    fun `level left from another video does not outlive it`() {
+        val player = Player(1f, 60f)
+        player.run(10)
+        assertEquals(30f, player.run(10, 20))
+        player.fps = 24f
+        assertEquals(0f, player.run(1))
+        val fast = Player(1f, 120f)
+        assertEquals(40f, fast.run(2, 80))
+        fast.fps = 60f
+        assertEquals(30f, fast.run(1))
     }
 
     @Test

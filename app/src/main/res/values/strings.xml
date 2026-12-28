@@ -245,7 +245,7 @@
     <string name="swipe_release_next">Release to switch</string>
     <string name="swipe_release_exit">Release to exit</string>
     <string name="pref_speed_fps">Frame rate limit</string>
-    <string name="pref_speed_fps_desc">A 60 Hz screen shows at most 60 fps, and the limit spares the decoder the frames it would throw away anyway. Auto lowers the rate only when the device starts dropping frames: above 1x from 60 to 45, 30, 24, at 1x by half (60 to 30). Resolution is not changed</string>
+    <string name="pref_speed_fps_desc">A 60 Hz screen shows at most 60 fps, and the limit spares the decoder the frames it would throw away anyway. Auto lowers the rate only when the device starts dropping frames: it shows every second frame, then every third (at 1x 60 becomes 30). Resolution is not changed</string>
     <string name="pref_pause_dim">Dim screen on pause</string>
     <string name="pref_seek_step">Seek step</string>
     <string name="pref_seek_step_desc">How far one LEFT/RIGHT press moves; holding the button speeds it up</string>
