@@ -251,3 +251,10 @@ After a successful build the `.aar` files will be in:
 2.  In `build.gradle.kts` make sure the AARs are included and conflicting modules are excluded (if there are any).
 
 Remember that the version the AARs were built from and the `media3` modules must match!
+
+## HEVC frames of seek previews (`libdddpreviewdec.so`)
+
+`previewdec/jni/ddd_previewdec.c`: a static FFmpeg `release/6.0` with the `hevc` decoder alone decodes one keyframe and scales it
+down at once. Android's software HEVC decoder cannot do 10 bits, and a second hardware 4K decoder does not fit into the memory
+of an S905X4. To build: `./previewdec/build_previewdec.sh <NDK>` puts the libraries into `app/src/main/jniLibs/<abi>/`; in CI the
+"Build preview decoder" workflow does it (on a push to `previewdec/`).
