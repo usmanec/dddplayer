@@ -68,7 +68,6 @@ class PlayerVideoRenderer(
     }
 
     override fun onDisabled() {
-        stoppedMs = 0
         try {
             super.onDisabled()
         } catch (_: IllegalStateException) {
@@ -87,7 +86,6 @@ class PlayerVideoRenderer(
     // Формат того, что сейчас в декодере: новый приходит раньше, чем доиграют кадры старого
     private var kindFormat: Format? = null
     private var kind: String? = null
-    private var stoppedMs = 0L
     private val showGrid = HighSpeedFrameLogic.ShowGrid()
     private val decodeBudget = HighSpeedFrameLogic.DecodeBudget()
     private var frameRateEstimator = HighSpeedFrameLogic.FrameRateEstimator()
@@ -267,12 +265,11 @@ class PlayerVideoRenderer(
 
     override fun onStarted() {
         super.onStarted()
-        if (stoppedMs > 0) dropDetector.onResumed(SystemClock.elapsedRealtime() - stoppedMs)
-        stoppedMs = 0
+        dropDetector.onResumed(SystemClock.elapsedRealtime())
     }
 
     override fun onStopped() {
-        stoppedMs = SystemClock.elapsedRealtime()
+        dropDetector.onPaused(SystemClock.elapsedRealtime())
         super.onStopped()
     }
 

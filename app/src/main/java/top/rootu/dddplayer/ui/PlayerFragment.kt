@@ -2496,6 +2496,7 @@ class PlayerFragment : Fragment(), OnSurfaceReadyListener {
 
     override fun onResume() {
         super.onResume()
+        viewModel.wakeSeekPreview()
         // Обновляем настройку свайпа при возврате на экран
         val settingsRepo = SettingsRepository.getInstance(requireContext().applicationContext)
         swipeAction = settingsRepo.getHorizontalSwipeAction()

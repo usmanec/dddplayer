@@ -376,9 +376,10 @@ class HighSpeedFrameLogicTest {
         memory[120] = 2
         val player = Player(2f, 60f, memory)
         assertEquals(30f, player.run(25))
+        player.detector.onPaused(player.now)
         // Пять минут паузы: кадр на экране рендерер все равно спрашивает
         repeat(600) { player.now += 500; assertEquals(30f, player.detector.capFps(2f, player.now, player.dropped, 60f, "", false)) }
-        player.detector.onResumed(300_000)
+        player.detector.onResumed(player.now)
         assertEquals(30f, player.run(3))
         assertEquals(40f, player.run(5))
         assertEquals(2, memory[120])
@@ -444,5 +445,20 @@ class HighSpeedFrameLogicTest {
         // Такой ступени у этого видео нет
         memory[24] = 5
         assertEquals(0f, Player(1f, 24f, memory).run(5))
+    }
+
+    @Test
+    fun `a seek at the end of a pause does not put the probe off`() {
+        val player = Player(2f, 60f)
+        player.run(3, 80)
+        assertEquals(40f, player.run(31))
+        player.detector.onPaused(player.now)
+        player.now += 600_000
+        player.detector.onPositionReset(player.now)
+        player.now += 1000
+        player.detector.onResumed(player.now)
+        // Проба началась заново после перемотки и удалась, следующая - через полминуты
+        assertEquals(40f, player.run(22))
+        assertEquals(60f, player.run(40))
     }
 }

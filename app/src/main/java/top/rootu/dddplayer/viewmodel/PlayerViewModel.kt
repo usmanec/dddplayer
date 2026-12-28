@@ -811,7 +811,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         anaglyphDelegate.loadCustomSettings(_anaglyphType.value!!)
 
         playerManager = PlayerManager(application, playerListener)
-        playerManager.isKeyframeWanted = { _isLive.value != true }
+        playerManager.isKeyframeWanted = { _isLive.value != true && !isPreviewDropped }
         playerManager.onKeyframeLoaded = { uri, keyframe -> if (_isLive.value != true) seekPreviewLoaderLazy.value.offer(uri, keyframe) }
 
         // Подписываемся на создание нового плеера
@@ -1654,7 +1654,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private val previewPlayerLoad = SeekPreviewLogic.PlayerLoad()
 
     private fun prefetchSeekPreview(p: Player) {
-        if (isUserInteracting) return
+        if (isUserInteracting || isPreviewDropped) return
         val request = seekPreviewRequest(p.currentPosition) ?: return
         val counters = playerManager.exoPlayer?.videoDecoderCounters
         val size = p.videoSize
@@ -1738,8 +1738,23 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun restSeekPreview() {
         hideSeekPreview()
         if (!seekPreviewLoaderLazy.isInitialized()) return
-        if (repository.isPreviewKeptInBackground()) seekPreviewLoaderLazy.value.rest() else seekPreviewLoaderLazy.value.close()
+        if (repository.isPreviewKeptInBackground()) seekPreviewLoaderLazy.value.rest() else dropSeekPreview()
     }
+
+    /** The player is on the screen again. */
+    fun wakeSeekPreview() {
+        isPreviewDropped = false
+        if (!repository.isSeekPreviewEnabled() && seekPreviewLoaderLazy.isInitialized()) dropSeekPreview()
+    }
+
+    // The player goes on loading in the background: nothing is to be made of it until it is back
+    private fun dropSeekPreview() {
+        isPreviewDropped = true
+        seekPreviewLoaderLazy.value.close()
+    }
+
+    @Volatile
+    private var isPreviewDropped = false
 
     /** Returns the bar and the time to the player position after a cancelled seek, also on pause. */
     fun refreshPosition() {

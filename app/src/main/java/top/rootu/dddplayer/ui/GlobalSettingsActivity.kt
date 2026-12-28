@@ -413,6 +413,10 @@ class GlobalSettingsActivity : AppCompatActivity() {
         val textBuffer = findViewById<TextView>(R.id.text_memory_buffer_value)
         val switchPreview = findViewById<SwitchCompat>(R.id.switch_memory_preview)
         val itemFrames = findViewById<View>(R.id.item_memory_preview_frames)
+        val itemOnline = findViewById<View>(R.id.item_memory_preview_online)
+        val switchOnline = findViewById<SwitchCompat>(R.id.switch_memory_preview_online)
+        val itemAlloha = findViewById<View>(R.id.item_memory_preview_alloha)
+        val switchAlloha = findViewById<SwitchCompat>(R.id.switch_memory_preview_alloha)
         val textFrames = findViewById<TextView>(R.id.text_memory_preview_frames_value)
         val itemBackground = findViewById<View>(R.id.item_memory_preview_background)
         val switchBackground = findViewById<SwitchCompat>(R.id.switch_memory_preview_background)
@@ -421,6 +425,8 @@ class GlobalSettingsActivity : AppCompatActivity() {
         findViewById<View>(R.id.item_memory_now).setOnClickListener { showMemoryUse() }
         findViewById<View>(R.id.item_memory_buffer).setOnClickListener(chooseBufferSize)
         findViewById<View>(R.id.item_memory_preview).setOnClickListener { settingsViewModel.toggleSeekPreview(!switchPreview.isChecked) }
+        itemOnline.setOnClickListener { settingsViewModel.toggleOnlinePreview(!switchOnline.isChecked) }
+        itemAlloha.setOnClickListener { settingsViewModel.toggleAllohaPreview(!switchAlloha.isChecked) }
         itemFrames.setOnClickListener {
             val limits = SeekPreviewLogic.FRAME_LIMITS
             showSingleChoiceDialog(
@@ -436,9 +442,13 @@ class GlobalSettingsActivity : AppCompatActivity() {
         }
         settingsViewModel.isSeekPreviewEnabled.observe(this) { enabled ->
             switchPreview.isChecked = enabled
+            itemOnline.isVisible = enabled
+            itemAlloha.isVisible = enabled
             itemFrames.isVisible = enabled
             itemBackground.isVisible = enabled
         }
+        settingsViewModel.isOnlinePreviewEnabled.observe(this) { switchOnline.isChecked = it }
+        settingsViewModel.isAllohaPreviewEnabled.observe(this) { switchAlloha.isChecked = it }
         settingsViewModel.previewFrames.observe(this) { textFrames.text = framesLabel(it) }
         settingsViewModel.isPreviewKeptInBackground.observe(this) { switchBackground.isChecked = it }
     }

@@ -1963,6 +1963,22 @@
                     <androidx.appcompat.widget.SwitchCompat android:id="@+id/switch_memory_preview" android:layout_width="wrap_content" android:layout_height="wrap_content" android:clickable="false" android:focusable="false" />
                 </LinearLayout>
 
+                <LinearLayout android:id="@+id/item_memory_preview_online" style="@style/SettingsItemContainer">
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:duplicateParentState="true">
+                        <TextView style="@style/SettingsItemTitle" android:text="@string/pref_online_preview" />
+                        <TextView style="@style/SettingsItemDesc" android:text="@string/pref_online_preview_desc" />
+                    </LinearLayout>
+                    <androidx.appcompat.widget.SwitchCompat android:id="@+id/switch_memory_preview_online" android:layout_width="wrap_content" android:layout_height="wrap_content" android:clickable="false" android:focusable="false" />
+                </LinearLayout>
+
+                <LinearLayout android:id="@+id/item_memory_preview_alloha" style="@style/SettingsItemContainer">
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:duplicateParentState="true">
+                        <TextView style="@style/SettingsItemTitle" android:text="@string/pref_alloha_preview" />
+                        <TextView style="@style/SettingsItemDesc" android:text="@string/pref_alloha_preview_desc" />
+                    </LinearLayout>
+                    <androidx.appcompat.widget.SwitchCompat android:id="@+id/switch_memory_preview_alloha" android:layout_width="wrap_content" android:layout_height="wrap_content" android:clickable="false" android:focusable="false" />
+                </LinearLayout>
+
                 <LinearLayout android:id="@+id/item_memory_preview_frames" style="@style/SettingsItemContainer">
                     <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:duplicateParentState="true">
                         <TextView style="@style/SettingsItemTitle" android:text="@string/pref_preview_memory" />

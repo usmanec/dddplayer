@@ -222,6 +222,7 @@ object HighSpeedFrameLogic {
         private var kind: String? = null
         private var kindFps = 0
         private var recalledMs = 0L
+        private var pausedAtMs = -1L
 
         /** Декодировать только опорные кадры и показывать опоздавшие, предел частоты тогда 60. */
         var onlyReferences = false
@@ -229,6 +230,11 @@ object HighSpeedFrameLogic {
 
         /** Старт или перемотка: ступень сохраняется, сбросы снова не считаются [GRACE_MS]. */
         fun onPositionReset(nowMs: Long) {
+            // Отсчитанное заново уже считается от этого времени
+            if (pausedAtMs >= 0) {
+                onResumed(nowMs)
+                pausedAtMs = nowMs
+            }
             windowStartMs = -1
             badWindows = 0
             graceUntilMs = nowMs + GRACE_MS
@@ -248,8 +254,15 @@ object HighSpeedFrameLogic {
             onPositionReset(nowMs)
         }
 
-        /** Воспроизведение стояло [pausedMs]: проба за это время ничего не доказала. */
-        fun onResumed(pausedMs: Long) {
+        fun onPaused(nowMs: Long) {
+            pausedAtMs = nowMs
+        }
+
+        /** Воспроизведение стояло: проба за это время ничего не доказала. */
+        fun onResumed(nowMs: Long) {
+            if (pausedAtMs < 0) return
+            val pausedMs = nowMs - pausedAtMs
+            pausedAtMs = -1
             if (nextProbeMs != Long.MAX_VALUE) nextProbeMs += pausedMs
             if (probeStartMs >= 0) probeStartMs += pausedMs
             recalledMs += pausedMs

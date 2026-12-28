@@ -45,7 +45,7 @@ Room records older than 30 days are deleted when a playlist is loaded (`cleanupO
 | `seek_preview` | false | Film strip of frames around the seek target, see "Seek previews" in playback.md |
 | `seek_preview_style` | 0 | Look of the preview: 0 a single frame, 1 a frame with two neighbours, 2 a film strip. Read each time it appears |
 | `seek_preview_frames` | 200 | How many preview pictures are kept in memory: 50, 100 or 200 (180 KB each). "Memory" section |
-| `seek_preview_background` | true | Keep the preview pictures while the player is not on the screen. "Memory" section, which also repeats the buffer size and `seek_preview` |
+| `seek_preview_background` | true | Keep the preview pictures while the player is not on the screen. "Memory" section, which also repeats the buffer size and the preview switches |
 | `seek_preview_online` | false | Separate loading of frames for online video. Shown and works only together with `seek_preview` |
 | `seek_preview_alloha` | false | Experimental: a few frames of Alloha after the seek has stopped. Shown and works only together with `seek_preview` |
 | `seek_confirm` | false | Remote: ←/→ only choose the moment, OK goes there, Back cancels; without an answer the seek is dropped after 15 s |

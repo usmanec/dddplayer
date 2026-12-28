@@ -411,6 +411,7 @@ private class SeekPreviewVideo(private val request: SeekPreviewLoader.Request) {
             frames.put(number, frame)
             times.put(number, old.times.get(number))
         }
+        trim(request.center)
     }
 
     /** Which tiles a keyframe of the player's own loading is for. They come one after another. */
@@ -456,11 +457,10 @@ private class SeekPreviewVideo(private val request: SeekPreviewLoader.Request) {
     /** Drops the frames farthest from [number] when there are too many, but not those loaded in advance: they would load again. */
     private fun trim(number: Int) = synchronized(frames) {
         val step = SeekPreviewLogic.prefetchStep(request.last, request.maxFrames)
-        while (frames.size() > request.maxFrames) {
-            val farthest = (0 until frames.size()).map { frames.keyAt(it) }.filter { it % step != 0 && frames.get(it) != null }
-                .maxByOrNull { abs(it - number) } ?: break
-            frames.remove(farthest)
-        }
+        // Those that are still waiting take no memory for pictures
+        val ready = (0 until frames.size()).map { frames.keyAt(it) }.filter { frames.get(it) != null }
+        ready.filter { it % step != 0 && it != number }.sortedByDescending { abs(it - number) }
+            .take((ready.size - request.maxFrames).coerceAtLeast(0)).forEach(frames::remove)
     }
 
     /** Null if it did not load; it may be asked for again only if it was not needed any more. */
