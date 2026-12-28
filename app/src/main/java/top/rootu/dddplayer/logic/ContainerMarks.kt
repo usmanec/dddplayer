@@ -65,8 +65,8 @@ abstract class ContainerMarks {
                 var isVideo = false
                 children(head, entry.body, minOf(entry.end, to.toLong()).toInt()) {
                     val length = (it.end - it.body).toInt()
-                    if (it.id == 0xD7L && length in 1..8) number = number(head, it.body, length)
-                    if (it.id == 0x83L && length in 1..8) isVideo = number(head, it.body, length) == 1L
+                    if (it.id == 0xD7L && length in 1..8 && it.end <= to) number = number(head, it.body, length)
+                    if (it.id == 0x83L && length in 1..8 && it.end <= to) isVideo = number(head, it.body, length) == 1L
                 }
                 if (isVideo && videoTrack < 0) videoTrack = number
             }

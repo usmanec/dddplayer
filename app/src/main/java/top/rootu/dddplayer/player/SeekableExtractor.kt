@@ -36,7 +36,7 @@ class SeekableExtractor private constructor(private val delegate: Extractor, pri
     private val block = ByteArray(BLOCK)
 
     /** Looks for the first and the last mark: where the media begins and how long it really is. */
-    private class Probe(val resumeAt: Long, val hasDuration: Boolean) {
+    private class Probe(val resumeAt: Long, val durationUs: Long) {
         var firstTimeUs = -1L
         var firstPosition = -1L
         var tailFrom = -1L
@@ -101,7 +101,7 @@ class SeekableExtractor private constructor(private val delegate: Extractor, pri
             giveMap(map)
             return result
         }
-        probe = Probe(if (result == Extractor.RESULT_SEEK) seekPosition.position else input.position, map.durationUs != C.TIME_UNSET)
+        probe = Probe(if (result == Extractor.RESULT_SEEK) seekPosition.position else input.position, map.durationUs)
         seekPosition.position = 0
         return Extractor.RESULT_SEEK
     }
@@ -146,7 +146,7 @@ class SeekableExtractor private constructor(private val delegate: Extractor, pri
         }
         if (probe.lastTimeUs <= probe.firstTimeUs) return finish(probe, null, seekPosition)
         // The extractor counts the time of FLV from the first tag if the header does not tell the duration
-        val offsetUs = if (marks is ContainerMarks.Flv && !probe.hasDuration) probe.firstTimeUs else 0L
+        val offsetUs = if (marks is ContainerMarks.Flv && probe.durationUs == C.TIME_UNSET) probe.firstTimeUs else 0L
         // What follows the last mark goes on at the same rate
         val rate = (probe.lastTimeUs - probe.firstTimeUs).toDouble() / (probe.lastPosition - probe.firstPosition)
         val endUs = probe.lastTimeUs + (rate * (input.length - probe.lastPosition)).toLong()
@@ -156,7 +156,7 @@ class SeekableExtractor private constructor(private val delegate: Extractor, pri
     private fun finish(probe: Probe, seeker: MarkSeeker?, seekPosition: PositionHolder): Int {
         this.probe = null
         this.seeker = seeker
-        giveMap(seeker?.seekMap ?: SeekMap.Unseekable(C.TIME_UNSET))
+        giveMap(seeker?.seekMap ?: SeekMap.Unseekable(probe.durationUs))
         seekPosition.position = probe.resumeAt
         return Extractor.RESULT_SEEK
     }
