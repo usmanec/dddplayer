@@ -22,6 +22,9 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
     private val _updateInfo = MutableLiveData<UpdateInfo?>()
     val updateInfo: LiveData<UpdateInfo?> = _updateInfo
 
+    /** The first value of [updateInfo] is still to come: what was found at an earlier opening. A recreated view must not take a later one for it. */
+    var isFirstInfoPending = true
+
     private val _downloadProgress = MutableLiveData<Int>()
     val downloadProgress: LiveData<Int> = _downloadProgress
 
@@ -93,6 +96,7 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
                 if (info != null) {
                     _updateInfo.postValue(info)
                     repository.saveUpdateInfo(updateManager.toJson(info))
+                    repository.tellUpdateOnce(info.version) // told now: the player does not repeat it when it opens
                     _toastMessage.postValue(getString(R.string.update_found, info.version))
                 } else {
                     updateManager.deleteUpdateFile()

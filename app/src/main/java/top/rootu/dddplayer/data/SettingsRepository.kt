@@ -177,7 +177,7 @@ class SettingsRepository private constructor(context: Context) {
 
         val USER_DATA_KEYS = setOf(
             "watch_history", "torrent_history", "torrent_posters", "saved_playlists", "startup_playlist_uri",
-            "last_channel_uri", "last_update_check", "last_update_info_json"
+            "last_channel_uri", "last_update_check", "last_update_info_json", "update_told"
         )
         const val RENDER_API_GLES2 = 1
 
@@ -1127,6 +1127,13 @@ class SettingsRepository private constructor(context: Context) {
 
     fun getLastUpdateInfo(): String? = prefs.getString("last_update_info_json", null)
     fun saveUpdateInfo(json: String?) = prefs.edit { putString("last_update_info_json", json) }
+
+    /** Whether to tell about the version found: each one once. Asking counts as telling. */
+    fun tellUpdateOnce(version: String): Boolean {
+        if (prefs.getString("update_told", null) == version) return false
+        prefs.edit { putString("update_told", version) }
+        return true
+    }
 
     // Автоопределение стереопары для видео без сохраненных настроек (false - "Не обрабатывать")
     fun isStereoAutoDetectEnabled(): Boolean = prefs.getBoolean("stereo_auto_detect", true)
