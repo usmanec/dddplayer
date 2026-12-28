@@ -72,8 +72,8 @@ object SeekPreviewLogic {
             const val WINDOW_MS = 1000L
             const val DROPS = 5
             const val REST_MS = 5000L
-            // 4K at 36 frames a second
-            const val BUSY_PIXELS_PER_SECOND = 300_000_000L
+            // 4K at 50 frames a second: a film at 2x (48) still leaves room
+            const val BUSY_PIXELS_PER_SECOND = 415_000_000L
         }
     }
 

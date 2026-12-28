@@ -96,6 +96,7 @@ class SeekPreviewLogicTest {
         // Not known yet: busy
         assertEquals(true, play(24, uhd).first())
         assertEquals(false, play(24, uhd).drop(6).any { it })
+        assertEquals(false, play(48, uhd).drop(6).any { it })
         assertEquals(false, play(60, fullHd).drop(6).any { it })
         assertEquals(true, play(60, uhd).all { it })
         // Drops at the start: 5 s of rest
