@@ -178,11 +178,15 @@ class PlayerVideoRenderer(
             skipOutputBuffer(codec, bufferIndex, bufferPresentationTimeUs)
             return true
         }
+        val skippedBefore = decoderCounters.skippedOutputBufferCount
         val processed = super.processOutputBuffer(
             positionUs, elapsedRealtimeUs, codec, buffer, bufferIndex, bufferFlags, sampleCount,
             bufferPresentationTimeUs, isDecodeOnlyBuffer, isLastBuffer, format
         )
         if (processed) lastShownPtsUs = bufferPresentationTimeUs
+        if (!isDecodeOnlyBuffer && decoderCounters.skippedOutputBufferCount > skippedBefore) {
+            showGrid.onSameRefresh(bufferPresentationTimeUs, playbackSpeed, capFps, frameRate())
+        }
         return processed
     }
 

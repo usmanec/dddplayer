@@ -144,6 +144,27 @@ class HighSpeedFrameLogicTest {
     }
 
     @Test
+    fun `fractional step fills every screen refresh`() {
+        for (speed in listOf(1.25f, 1.5f, 1.75f)) for (phase in 0 until 10) {
+            val grid = HighSpeedFrameLogic.ShowGrid()
+            var last: Long? = null
+            var refreshes = 0
+            var lastRefresh = -1L
+            for (i in 0 until 1200) {
+                val pts = Math.round(i * 1000.0 / 60) * 1000
+                if (!grid.contains(pts, speed, 60f, 60f) || grid.shouldSkipOutput(speed, 60f, 60f, last, pts)) continue
+                last = pts
+                // Экран 60 Гц: кадр уходит на ближайшее обновление, второй на то же обновление не показывается
+                val refresh = Math.floor(pts / speed * 60 / 1e6 + phase / 10.0).toLong()
+                if (refresh == lastRefresh) grid.onSameRefresh(pts, speed, 60f, 60f) else refreshes++
+                lastRefresh = refresh
+            }
+            val all = 1200 / speed
+            assertTrue("$speed, фаза $phase: $refreshes из $all", refreshes > all * 0.93)
+        }
+    }
+
+    @Test
     fun `big steps stay even with b pyramid in decode order`() {
         for ((fps, cap, step) in listOf(Triple(60f, 24f, 5), Triple(60f, 30f, 4), Triple(50f, 45f, 2), Triple(50f, 24f, 4))) {
             val grid = HighSpeedFrameLogic.ShowGrid()

@@ -51,10 +51,12 @@ object HighSpeedFrameLogic {
     class ShowGrid {
         private var anchorUs: Long? = null
         private var missedReferences = 0
+        private var movedAtUs = Long.MIN_VALUE
 
         fun reset() {
             anchorUs = null
             missedReferences = 0
+            movedAtUs = Long.MIN_VALUE
         }
 
         /** Частота кадров неизвестна - true (ничего не пропускаем). */
@@ -85,6 +87,20 @@ object HighSpeedFrameLogic {
         }
 
         /**
+         * Кадр попал на то же обновление экрана, что и предыдущий, и не показан. При шаге меньше двух кадров сдвигаем
+         * сетку так, чтобы пропускала именно его: без этого 60 к/с на 1.25x давали 45, 50 или 60 - как повезет
+         * с началом. Не чаще раза в секунду: на экране 50 Гц такие совпадения будут всегда.
+         */
+        fun onSameRefresh(ptsUs: Long, speed: Float, maxFps: Float, frameRate: Float) {
+            if (maxFps <= 0f || !isFractionalStep(speed, maxFps, frameRate)) return
+            if (movedAtUs != Long.MIN_VALUE && ptsUs - movedAtUs in 0..1_000_000) return
+            val step = (frameRate * speed / maxFps).toDouble()
+            val skipped = (1..MAX_SKIPPED_INDEX).firstOrNull { (it + 0.625).mod(step) >= 1 } ?: return
+            anchorUs = ptsUs - (skipped * 1_000_000.0 / frameRate).toLong()
+            movedAtUs = ptsUs
+        }
+
+        /**
          * Пропустить кадр на выходе: слишком близко к предыдущему показанному. 0.9 - запас на дрожание меток.
          * Когда шаг меньше двух кадров, кадры на сетке показываем и ближе: по одному расстоянию
          * 60 к/с на 1.25x (75 на экране) превращались в 37 вместо 60. На больших шагах расстояние ровнее сетки.
@@ -93,10 +109,16 @@ object HighSpeedFrameLogic {
             if (lastShownPtsUs == null) return false
             val gapUs = ptsUs - lastShownPtsUs
             if (gapUs < 0 || gapUs >= 0.9f * 1_000_000 * speed / maxFps) return false
-            return frameRate * speed / maxFps !in WHOLE_STEP..2f - WHOLE_STEP || !contains(ptsUs, speed, maxFps, frameRate)
+            return !isFractionalStep(speed, maxFps, frameRate) || !contains(ptsUs, speed, maxFps, frameRate)
         }
 
+        /** Шаг от одного до двух кадров; при неизвестной частоте - нет. */
+        private fun isFractionalStep(speed: Float, maxFps: Float, frameRate: Float): Boolean =
+            frameRate * speed / maxFps in 1f + WHOLE_STEP..2f - WHOLE_STEP
+
         private companion object {
+            const val MAX_SKIPPED_INDEX = 20
+
             /** На столько кадров шаг может отличаться от целого (59.94 вместо 60) */
             const val WHOLE_STEP = 0.05f
         }
