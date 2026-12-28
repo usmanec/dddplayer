@@ -401,7 +401,7 @@ class HighSpeedFrameLogicTest {
         memory[120] = 4
         val deep = Player(2f, 60f, memory)
         assertTrue(deep.run(1) == 60f && deep.detector.onlyReferences)
-        assertEquals(24f, deep.run(131))
+        assertEquals(24f, deep.run(35))
         assertEquals(4, memory[120])
         assertEquals(30f, deep.run(45))
         assertEquals(3, memory[120])

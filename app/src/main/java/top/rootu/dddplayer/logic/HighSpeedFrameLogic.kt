@@ -282,7 +282,8 @@ object HighSpeedFrameLogic {
             if (known <= level || !exists(known, fullFps)) return
             level = known
             onlyReferences = cap(level, fullFps) == null
-            nextProbeMs = nowMs + probeDelay()
+            // Запомненное могло устареть: первая проба скоро и с последней ступени
+            nextProbeMs = nowMs + probeDelayMs
         }
 
         /** С последней ступени потери видны сразу, пробуем реже. */
