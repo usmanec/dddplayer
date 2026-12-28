@@ -1649,9 +1649,19 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     /** Collects the frames of the whole video in advance. Waits until playback has a reserve. */
+    private val previewPlayerLoad = SeekPreviewLogic.PlayerLoad()
+
     private fun prefetchSeekPreview(p: Player) {
         if (isUserInteracting) return
         val request = seekPreviewRequest(p.currentPosition) ?: return
+        val counters = playerManager.exoPlayer?.videoDecoderCounters
+        val size = p.videoSize
+        if (!p.playWhenReady) seekPreviewLoaderLazy.value.isPlayerBusy = false
+        else if (p.isPlaying && counters != null) seekPreviewLoaderLazy.value.isPlayerBusy = previewPlayerLoad.isBusy(
+            android.os.SystemClock.elapsedRealtime(),
+            counters.renderedOutputBufferCount + counters.skippedOutputBufferCount + counters.droppedBufferCount,
+            counters.droppedBufferCount, size.width * size.height
+        )
         // What the player has loaded for itself is taken at once
         val mayLoad = p.isPlaying && p.totalBufferedDuration >= PREVIEW_PREFETCH_BUFFER_MS
         if (!mayLoad && request.loading == SeekPreviewLogic.Loading.FULL) return

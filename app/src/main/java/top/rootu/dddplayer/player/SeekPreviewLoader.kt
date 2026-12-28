@@ -92,6 +92,15 @@ class SeekPreviewLoader(private val onPreview: (SeekPreview) -> Unit) {
     /** The strip is on the screen: its frames are needed now. */
     val isUrgent: Boolean get() = synchronized(lock) { urgent }
     private var workers = 0
+
+    /** The video itself needs the processor, see [SeekPreviewLogic.PlayerLoad]: frames wait until the strip is open. */
+    @Volatile
+    var isPlayerBusy = true
+        set(value) {
+            val isOver = field && !value
+            field = value
+            if (isOver) decoding.execute(::decodeDownloaded)
+        }
     private val downloaded = LinkedHashMap<Int, Keyframe>()
     // From the player, of a video whose strip is not made yet: the duration is not known, or the next one is being loaded
     private val loadedEarly = ArrayDeque<Pair<Uri, Keyframe>>()
@@ -297,7 +306,7 @@ class SeekPreviewLoader(private val onPreview: (SeekPreview) -> Unit) {
             var keyframe: Keyframe? = null
             synchronized(lock) {
                 // A hardware decoder works only while the strip is open: until then the frames wait as they are
-                val nearest = if (!urgent && decoder.isHardware) null
+                val nearest = if (!urgent && (decoder.isHardware || isPlayerBusy)) null
                 else downloaded.keys.filter { !urgent || abs(it - center) <= reach }.minByOrNull { abs(it - center) }
                 number = nearest ?: return
                 keyframe = downloaded.remove(number)
@@ -305,6 +314,7 @@ class SeekPreviewLoader(private val onPreview: (SeekPreview) -> Unit) {
             }
             val current = video ?: return
             val waiting = keyframe ?: return
+            Process.setThreadPriority(if (isUrgent) Process.THREAD_PRIORITY_DEFAULT else LOW_PRIORITY)
             if (!current.decode(number, waiting, decoder) { isUrgent }) {
                 synchronized(lock) { if (queueVideo === current) downloaded[number] = waiting }
                 return
@@ -330,13 +340,14 @@ class SeekPreviewLoader(private val onPreview: (SeekPreview) -> Unit) {
 
     private fun lowPriorityThread(name: String, work: Runnable) = Thread({
         // Below the interface and playback, but not in the background group: that one hardly gets any time
-        Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT + 5)
+        Process.setThreadPriority(LOW_PRIORITY)
         work.run()
     }, name)
 
     private companion object {
         // One frame takes 0.15 s, four at once 0.8 s each: the network is the limit
         const val DOWNLOADS = 2
+        const val LOW_PRIORITY = Process.THREAD_PRIORITY_DEFAULT + 5
         const val DECODING_PAUSE_MS = 100L
         const val BACKGROUND_PAUSE_MS = 500L
         // Longer than between the steps of a held button

@@ -37,6 +37,46 @@ object SeekPreviewLogic {
         else -> if (online) Loading.FULL else Loading.NONE
     }
 
+    /**
+     * Whether the box is busy with the video itself, so that previews made in advance would cost it frames: 4K at 60 on S905X4
+     * lost up to 60 frames a second to them. Then they are made only when the user seeks.
+     */
+    class PlayerLoad {
+        private var startedMs = -1L
+        private var startDecoded = 0
+        private var startDropped = 0
+        private var busyUntilMs = 0L
+        private var isHeavy = true
+
+        /** The counts are of the whole playback; [pixels] of one frame. Called several times a second. */
+        fun isBusy(nowMs: Long, decoded: Int, dropped: Int, pixels: Int): Boolean {
+            val passedMs = nowMs - startedMs
+            // Another video or decoder counts from zero
+            if (startedMs < 0 || decoded < startDecoded || dropped < startDropped || passedMs > 3 * WINDOW_MS) {
+                start(nowMs, decoded, dropped)
+            } else if (passedMs >= WINDOW_MS) {
+                isHeavy = (decoded - startDecoded) * 1000L / passedMs * pixels > BUSY_PIXELS_PER_SECOND
+                if (dropped - startDropped >= DROPS) busyUntilMs = nowMs + REST_MS
+                start(nowMs, decoded, dropped)
+            }
+            return isHeavy || nowMs < busyUntilMs
+        }
+
+        private fun start(nowMs: Long, decoded: Int, dropped: Int) {
+            startedMs = nowMs
+            startDecoded = decoded
+            startDropped = dropped
+        }
+
+        private companion object {
+            const val WINDOW_MS = 1000L
+            const val DROPS = 5
+            const val REST_MS = 5000L
+            // 4K at 36 frames a second
+            const val BUSY_PIXELS_PER_SECOND = 300_000_000L
+        }
+    }
+
     /** Not a file of this device or of the home network (SMB). */
     fun isOnline(scheme: String?): Boolean = scheme?.lowercase() in ONLINE_SCHEMES
 

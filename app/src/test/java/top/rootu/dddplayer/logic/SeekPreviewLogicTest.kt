@@ -78,4 +78,29 @@ class SeekPreviewLogicTest {
         assertEquals(emptyList<Any>(), add(49.0, "f", follows = false))
         assertEquals(listOf(10 to "f"), add(52.0, "g"))
     }
+
+    @Test
+    fun `previews are made in advance only while the box copes easily`() {
+        fun play(fps: Int, pixels: Int, dropsPerSecond: (Int) -> Int = { 0 }): List<Boolean> {
+            val load = SeekPreviewLogic.PlayerLoad()
+            var decoded = 0f
+            var dropped = 0f
+            return (0 until 100).map { tick ->
+                decoded += fps / 5f
+                dropped += dropsPerSecond(tick / 5) / 5f
+                load.isBusy(tick * 200L, decoded.toInt(), dropped.toInt(), pixels)
+            }
+        }
+        val uhd = 3840 * 2160
+        val fullHd = 1920 * 1080
+        // Not known yet: busy
+        assertEquals(true, play(24, uhd).first())
+        assertEquals(false, play(24, uhd).drop(6).any { it })
+        assertEquals(false, play(60, fullHd).drop(6).any { it })
+        assertEquals(true, play(60, uhd).all { it })
+        // Drops at the start: 5 s of rest
+        val rough = play(24, uhd) { if (it < 3) 20 else 0 }
+        assertEquals(true, rough.take(5 * 7).all { it })
+        assertEquals(false, rough.drop(5 * 10).any { it })
+    }
 }

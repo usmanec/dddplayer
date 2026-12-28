@@ -97,7 +97,7 @@ class KeyframeDecoder {
         var ended = false
         val info = MediaCodec.BufferInfo()
         val started = SystemClock.elapsedRealtime()
-        val deadline = started + TIMEOUT_MS
+        val deadline = started + if (isHardware) TIMEOUT_MS else SOFTWARE_TIMEOUT_MS
         while (result == null) {
             if (SystemClock.elapsedRealtime() > deadline) throw IllegalStateException("Decoder is silent")
             if (!queued) {
@@ -240,6 +240,8 @@ class KeyframeDecoder {
         const val WAIT_US = 5_000L
         // Long enough for a new decoder on a slow box, but a stuck one is started again soon
         const val TIMEOUT_MS = 800L
+        // It never gets stuck, but may have to share the processor: 4K takes 0.3 s at best
+        const val SOFTWARE_TIMEOUT_MS = 3000L
         // Usually 0.1-0.3 s
         const val TIRED_MS = 450L
         const val MAX_INPUT_BYTES = 4 * 1024 * 1024
