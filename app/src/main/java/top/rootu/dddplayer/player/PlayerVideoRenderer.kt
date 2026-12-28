@@ -38,7 +38,8 @@ class PlayerVideoRenderer(
     /** Предел частоты кадров из настроек: авто ([HighSpeedFrameLogic.DropDetector]), выкл или фиксированный предел */
     private val speedFps: Int,
     /** Декодеры, упавшие в ходе декодирования текущего видео (в отличие от configure, сам Media3 их не обходит) */
-    private val excludedDecoders: Set<String> = emptySet()
+    private val excludedDecoders: Set<String> = emptySet(),
+    private val settings: SettingsRepository
 ) : MediaCodecVideoRenderer(builder) {
 
     override fun supportsFormat(mediaCodecSelector: MediaCodecSelector, format: Format): Int =
@@ -77,7 +78,11 @@ class PlayerVideoRenderer(
     }
 
     private var videoFormat: Format? = null
-    private val dropDetector = HighSpeedFrameLogic.DropDetector()
+    private val dropDetector = HighSpeedFrameLogic.DropDetector(object : HighSpeedFrameLogic.LevelMemory {
+        private fun kind(fps: Int) = codecInputFormat?.let { "${it.sampleMimeType} ${it.width}x${it.height} $fps" }
+        override fun recall(fps: Int): Int = kind(fps)?.let(settings::getFrameLevel) ?: 0
+        override fun remember(fps: Int, level: Int) { kind(fps)?.let { settings.setFrameLevel(it, level) } }
+    })
     private val showGrid = HighSpeedFrameLogic.ShowGrid()
     private val decodeBudget = HighSpeedFrameLogic.DecodeBudget()
     private val frameRateEstimator = HighSpeedFrameLogic.FrameRateEstimator()

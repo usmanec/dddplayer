@@ -199,8 +199,8 @@ class HighSpeedFrameLogicTest {
     }
 
     /** Проигрывает секунды по полсекунды; [drops] - сбросов за секунду. */
-    private class Player(val speed: Float, var fps: Float) {
-        val detector = HighSpeedFrameLogic.DropDetector()
+    private class Player(val speed: Float, var fps: Float, memory: HighSpeedFrameLogic.LevelMemory? = null) {
+        val detector = HighSpeedFrameLogic.DropDetector(memory)
         var now = 0L
         var dropped = 0
         init { detector.onPositionReset(0) }
@@ -362,5 +362,50 @@ class HighSpeedFrameLogicTest {
         catchUp.reset()
         assertFalse(catchUp.shouldDiscard(600, true))
         assertFalse(catchUp.shouldDiscard(550, false))
+    }
+
+    private class Memory : HashMap<Int, Int>(), HighSpeedFrameLogic.LevelMemory {
+        override fun recall(fps: Int): Int = get(fps) ?: 0
+        override fun remember(fps: Int, level: Int) { put(fps, level) }
+    }
+
+    @Test
+    fun `what a failed probe has proved is known at the next start`() {
+        val memory = Memory()
+        val first = Player(2f, 60f, memory)
+        assertEquals(30f, first.run(2, 80))
+        first.run(29)
+        // Сам обвал на старте еще ничего не доказал
+        assertEquals(0, memory.size)
+        assertEquals(40f, first.run(1))
+        assertEquals(30f, first.run(1, 20))
+        assertEquals(mapOf(120 to 2), memory.toMap())
+
+        val next = Player(2f, 60f, memory)
+        assertEquals(30f, next.run(1))
+        // Проба редкая; удалась - следующий раз начнется ступенью выше
+        assertEquals(30f, next.run(290))
+        assertEquals(40f, next.run(30))
+        assertEquals(1, memory[120])
+        // Другая скорость - другое видео
+        assertEquals(60f, Player(1.25f, 60f, memory).run(1))
+    }
+
+    @Test
+    fun `the last step is remembered too`() {
+        val memory = Memory()
+        memory[75] = 3
+        val player = Player(1.25f, 60f, memory)
+        assertEquals(60f, player.run(1))
+        assertTrue(player.detector.onlyReferences)
+        // Частота станет известна не сразу
+        val late = Player(1.25f, 0f, memory)
+        late.run(1)
+        late.fps = 60f
+        late.run(1)
+        assertTrue(late.detector.onlyReferences)
+        // Такой ступени у этого видео нет
+        memory[24] = 5
+        assertEquals(0f, Player(1f, 24f, memory).run(5))
     }
 }

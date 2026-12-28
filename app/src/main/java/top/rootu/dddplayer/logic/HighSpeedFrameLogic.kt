@@ -2,6 +2,7 @@ package top.rootu.dddplayer.logic
 
 import java.nio.ByteBuffer
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * Плавное видео на ускорении: 60 к/с на 2x - это 120 декодированных кадров в секунду, слабые
@@ -172,6 +173,12 @@ object HighSpeedFrameLogic {
         }
     }
 
+    /** Ступени, на которых устройство справлялось с такими видео, по числу кадров в секунду на экране без ограничения. */
+    interface LevelMemory {
+        fun recall(fps: Int): Int
+        fun remember(fps: Int, level: Int)
+    }
+
     /**
      * Ступень ограничения. На ускорении сразу 60: экран 60 Гц больше не покажет, а декодеру легче; на 1x и
      * медленнее сначала без ограничения. Ниже - каждый второй кадр, третий и так далее, но не реже [MIN_FPS]: такой
@@ -191,8 +198,12 @@ object HighSpeedFrameLogic {
      * выше. Пошли сбросы - сразу назад, а следующая проба вдвое позже (до [PROBE_MAX_MS]); продержались
      * [PROBE_OK_MS] - ступень остается.
      * После смены ступени - [SETTLE_MS] (после завала [COLLAPSE_MS]): декодер еще дорабатывает старую очередь, и без паузы ступени проскакивались бы.
+     *
+     * Проваленная проба доказывает, что устройство такое видео не тянет: ступень запоминается ([memory]), и следующее такое
+     * видео начинается сразу с нее, без рывков первых секунд. Проба тогда редкая ([KNOWN_PROBE_MS]); удалась - запомненное
+     * исправляется.
      */
-    class DropDetector {
+    class DropDetector(private val memory: LevelMemory? = null) {
         private var speed = 1f
         private var level = 0
         private var windowStartMs = -1L
@@ -205,6 +216,9 @@ object HighSpeedFrameLogic {
         private var probeDelayMs = PROBE_MIN_MS
         private var nextProbeMs = Long.MAX_VALUE
         private var probeStartMs = -1L
+
+        /** Ступень из [memory] для этого видео уже взята. */
+        private var isRecalled = false
 
         /** Декодировать только опорные кадры и показывать опоздавшие, предел частоты тогда 60. */
         var onlyReferences = false
@@ -227,7 +241,18 @@ object HighSpeedFrameLogic {
             nextProbeMs = Long.MAX_VALUE
             probeStartMs = -1
             settleUntilMs = -1
+            isRecalled = false
             onPositionReset(nowMs)
+        }
+
+        private fun recall(nowMs: Long, fullFps: Float) {
+            isRecalled = true
+            val known = memory?.recall(fullFps.roundToInt()) ?: 0
+            if (known <= level || !exists(known, fullFps)) return
+            level = known
+            onlyReferences = cap(level, fullFps) == null
+            probeDelayMs = KNOWN_PROBE_MS
+            nextProbeMs = nowMs + probeDelayMs
         }
 
         /**
@@ -240,6 +265,7 @@ object HighSpeedFrameLogic {
                 reset(nowMs)
             }
             val fullFps = frameRate * speed
+            if (!isRecalled && fullFps > 0f) recall(nowMs, fullFps)
             // Ступень могла остаться от прошлого видео, где кадров в секунду больше
             if (fullFps > 0f) while (level > 0 && !(cap(level, fullFps) != null || onlyReferences && exists(level, fullFps))) level--
             update(nowMs, droppedTotal, fullFps)
@@ -260,6 +286,7 @@ object HighSpeedFrameLogic {
                 probing && drops >= DROPS && nowMs >= probeStartMs -> stepDown(1, nowMs, fullFps)
                 probing && nowMs - probeStartMs >= PROBE_OK_MS -> {
                     probeStartMs = -1
+                    memory?.remember(fullFps.roundToInt(), level)
                     probeDelayMs = PROBE_MIN_MS
                     nextProbeMs = if (level == 0) Long.MAX_VALUE else nowMs + probeDelayMs
                 }
@@ -278,14 +305,15 @@ object HighSpeedFrameLogic {
         }
 
         private fun stepDown(steps: Int, nowMs: Long, fullFps: Float) {
-            if (probeStartMs >= 0) {
-                // Проба не удалась
+            val hasProbeFailed = probeStartMs >= 0
+            if (hasProbeFailed) {
                 probeStartMs = -1
-                probeDelayMs = minOf(probeDelayMs * 2, PROBE_MAX_MS)
+                probeDelayMs = minOf(probeDelayMs * 2, maxOf(PROBE_MAX_MS, probeDelayMs))
             }
             repeat(steps) { if (exists(level + 1, fullFps)) level++ }
             // С последней ступени потери видны сразу, пробуем реже
-            if (cap(level, fullFps) == null) probeDelayMs = PROBE_MAX_MS
+            if (cap(level, fullFps) == null) probeDelayMs = maxOf(PROBE_MAX_MS, probeDelayMs)
+            if (hasProbeFailed) memory?.remember(fullFps.roundToInt(), level)
             nextProbeMs = nowMs + probeDelayMs
             // Новая ступень оценивается с чистого окна после паузы
             windowStartMs = -1
@@ -326,6 +354,7 @@ object HighSpeedFrameLogic {
             const val PROBE_MIN_MS = 30_000L
             const val PROBE_MAX_MS = 120_000L
             const val PROBE_OK_MS = 10_000L
+            const val KNOWN_PROBE_MS = 300_000L
         }
     }
 

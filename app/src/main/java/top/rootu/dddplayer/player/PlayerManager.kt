@@ -643,7 +643,8 @@ class PlayerManager(
                         .setMaxDroppedFramesToNotify(DefaultRenderersFactory.MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY),
                     mapDvToHevc,
                     settingsRepo.getSpeedFps(),
-                    failedVideoDecoders
+                    failedVideoDecoders,
+                    settingsRepo
                 )
             }
 
