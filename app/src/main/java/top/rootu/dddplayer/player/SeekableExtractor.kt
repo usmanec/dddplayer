@@ -29,16 +29,19 @@ class SeekableExtractor private constructor(private val delegate: Extractor, pri
     // The delegate has said that the file cannot be seeked
     private var unseekable: SeekMap? = null
     private var isMapGiven = false
-    private var tail: Tail? = null
+    private var probe: Probe? = null
     // After a jump: up to the next mark
     private var isAligning = false
+    private var cuesAt = -1L
     private val block = ByteArray(BLOCK)
 
-    /** Looks for the last mark: how long the file really is. */
-    private class Tail(val resumeAt: Long, var from: Long) {
+    /** Looks for the first and the last mark: where the media begins and how long it really is. */
+    private class Probe(val resumeAt: Long, val hasDuration: Boolean) {
+        var firstTimeUs = -1L
+        var firstPosition = -1L
+        var tailFrom = -1L
         var lastTimeUs = -1L
         var lastPosition = 0L
-        var isStarted = false
     }
 
     override fun init(output: ExtractorOutput) {
@@ -57,15 +60,24 @@ class SeekableExtractor private constructor(private val delegate: Extractor, pri
 
     override fun read(input: ExtractorInput, seekPosition: PositionHolder): Int {
         if (!isHeadRead && input.position == 0L) {
+            marks.readHead(block, peek(input, block, BLOCK))
             isHeadRead = true
-            val size = peek(input, block, HEAD)
-            marks.readHead(block, size)
         }
-        tail?.let { return readTail(it, input, seekPosition) }
+        probe?.let { return if (it.firstTimeUs < 0) findFirst(it, input, seekPosition) else findLast(it, input, seekPosition) }
         val seeker = seeker
         if (seeker != null && seeker.isSeeking) return seeker.handlePendingSeek(input, seekPosition)
         if (isAligning) return align(input)
 
+        if (cuesAt >= 0 && input.position == cuesAt) {
+            cuesAt = -1
+            val size = peek(input, block, 16)
+            val cues = ContainerMarks.Matroska().element(block, 0, size)
+            if (input.length != C.LENGTH_UNSET.toLong() && (cues == null || cues.end != Long.MAX_VALUE && input.position + cues.end > input.length)) {
+                seekPosition.position = input.position
+                giveEmptyCues(seekPosition)
+                return startProbe(input, Extractor.RESULT_SEEK, seekPosition)
+            }
+        }
         val result = try {
             delegate.read(input, seekPosition)
         } catch (e: EOFException) {
@@ -73,17 +85,24 @@ class SeekableExtractor private constructor(private val delegate: Extractor, pri
             if (input.length == C.LENGTH_UNSET.toLong() || input.length - input.position > MAX_LAST_FRAME) throw e
             Extractor.RESULT_END_OF_INPUT
         }
-        if (result == Extractor.RESULT_SEEK && input.length != C.LENGTH_UNSET.toLong() && seekPosition.position >= input.length &&
-            delegate.underlyingImplementation is MatroskaExtractor) giveEmptyCues(seekPosition)
+        if (result == Extractor.RESULT_SEEK && !isMapGiven && unseekable == null && delegate.underlyingImplementation is MatroskaExtractor) {
+            // To the index, which the file may not have to the end
+            if (input.length != C.LENGTH_UNSET.toLong() && seekPosition.position >= input.length) giveEmptyCues(seekPosition)
+            else cuesAt = seekPosition.position
+        }
+        return startProbe(input, result, seekPosition)
+    }
+
+    /** If the delegate has just said that the file cannot be seeked. */
+    private fun startProbe(input: ExtractorInput, result: Int, seekPosition: PositionHolder): Int {
         val map = unseekable ?: return result
         unseekable = null
         if (input.length == C.LENGTH_UNSET.toLong() || result == Extractor.RESULT_END_OF_INPUT) {
             giveMap(map)
             return result
         }
-        val resumeAt = if (result == Extractor.RESULT_SEEK) seekPosition.position else input.position
-        tail = Tail(resumeAt, maxOf(0, input.length - FIRST_TAIL))
-        seekPosition.position = tail!!.from
+        probe = Probe(if (result == Extractor.RESULT_SEEK) seekPosition.position else input.position, map.durationUs != C.TIME_UNSET)
+        seekPosition.position = 0
         return Extractor.RESULT_SEEK
     }
 
@@ -92,33 +111,53 @@ class SeekableExtractor private constructor(private val delegate: Extractor, pri
         output.seekMap(map)
     }
 
-    private fun readTail(tail: Tail, input: ExtractorInput, seekPosition: PositionHolder): Int {
+    private fun findFirst(probe: Probe, input: ExtractorInput, seekPosition: PositionHolder): Int {
+        val size = peek(input, block, BLOCK)
+        val at = marks.find(block, 0, size)
+        if (at >= 0) {
+            probe.firstTimeUs = marks.timeAt(block, at, size)
+            probe.firstPosition = input.position + at
+            probe.tailFrom = maxOf(0, input.length - FIRST_TAIL)
+            seekPosition.position = probe.tailFrom
+            return Extractor.RESULT_SEEK
+        }
+        if (size < BLOCK || input.position > probe.resumeAt + MAX_BEFORE_FIRST) return finish(probe, null, seekPosition)
+        input.skipFully(BLOCK - marks.headerSize)
+        return Extractor.RESULT_CONTINUE
+    }
+
+    private fun findLast(probe: Probe, input: ExtractorInput, seekPosition: PositionHolder): Int {
         val size = peek(input, block, BLOCK)
         var at = marks.find(block, 0, size)
         while (at >= 0) {
-            tail.lastTimeUs = marks.timeAt(block, at, size)
-            tail.lastPosition = input.position + at
+            probe.lastTimeUs = marks.timeAt(block, at, size)
+            probe.lastPosition = input.position + at
             at = marks.find(block, at + 1, size)
         }
         if (size == BLOCK) {
             input.skipFully(BLOCK - marks.headerSize)
             return Extractor.RESULT_CONTINUE
         }
-        val searched = input.length - tail.from
-        if (tail.lastTimeUs <= 0 && tail.from > 0 && searched < MAX_TAIL) {
-            tail.from = maxOf(0, input.length - searched * 4)
-            seekPosition.position = tail.from
+        val searched = input.length - probe.tailFrom
+        if (probe.lastTimeUs < 0 && probe.tailFrom > 0 && searched < MAX_TAIL) {
+            probe.tailFrom = maxOf(0, input.length - searched * 4)
+            seekPosition.position = probe.tailFrom
             return Extractor.RESULT_SEEK
         }
-        this.tail = null
-        if (tail.lastTimeUs > 0) {
-            // What follows the last mark goes on at the same rate
-            val durationUs = (tail.lastTimeUs * (input.length.toDouble() / tail.lastPosition)).toLong()
-            val seeker = MarkSeeker(marks, durationUs, minOf(tail.resumeAt, tail.lastPosition), input.length)
-            this.seeker = seeker
-            giveMap(seeker.seekMap)
-        } else giveMap(SeekMap.Unseekable(C.TIME_UNSET))
-        seekPosition.position = tail.resumeAt
+        if (probe.lastTimeUs <= probe.firstTimeUs) return finish(probe, null, seekPosition)
+        // The extractor counts the time of FLV from the first tag if the header does not tell the duration
+        val offsetUs = if (marks is ContainerMarks.Flv && !probe.hasDuration) probe.firstTimeUs else 0L
+        // What follows the last mark goes on at the same rate
+        val rate = (probe.lastTimeUs - probe.firstTimeUs).toDouble() / (probe.lastPosition - probe.firstPosition)
+        val endUs = probe.lastTimeUs + (rate * (input.length - probe.lastPosition)).toLong()
+        return finish(probe, MarkSeeker(marks, offsetUs, probe.firstTimeUs - offsetUs, endUs - offsetUs, probe.firstPosition, input.length), seekPosition)
+    }
+
+    private fun finish(probe: Probe, seeker: MarkSeeker?, seekPosition: PositionHolder): Int {
+        this.probe = null
+        this.seeker = seeker
+        giveMap(seeker?.seekMap ?: SeekMap.Unseekable(C.TIME_UNSET))
+        seekPosition.position = probe.resumeAt
         return Extractor.RESULT_SEEK
     }
 
@@ -154,7 +193,8 @@ class SeekableExtractor private constructor(private val delegate: Extractor, pri
     }
 
     override fun seek(position: Long, timeUs: Long) {
-        tail = null
+        probe = null
+        cuesAt = -1
         val seeker = seeker
         if (seeker != null) {
             seeker.setSeekTargetUs(timeUs)
@@ -169,12 +209,16 @@ class SeekableExtractor private constructor(private val delegate: Extractor, pri
     override fun release() = delegate.release()
     override fun getUnderlyingImplementation(): Extractor = delegate.underlyingImplementation
 
-    private class MarkSeeker(marks: ContainerMarks, durationUs: Long, from: Long, length: Long) : BinarySearchSeeker(
-        DefaultSeekTimestampConverter(), Search(marks, durationUs), durationUs, 0, durationUs, from, length, 0,
+    private class MarkSeeker(marks: ContainerMarks, offsetUs: Long, fromUs: Long, endUs: Long, from: Long, length: Long) : BinarySearchSeeker(
+        DefaultSeekTimestampConverter(), Search(marks, offsetUs, endUs, length.toDouble() / (endUs - fromUs)), endUs, fromUs, endUs, from, length, 0,
         (length / 200).coerceIn(4L * 1024, 4L * 1024 * 1024).toInt()
     ) {
-        private class Search(private val marks: ContainerMarks, private val endUs: Long) : TimestampSeeker {
+        /** @param offsetUs what the extractor takes off the times in the file */
+        private class Search(private val marks: ContainerMarks, private val offsetUs: Long, private val endUs: Long, private val bytesPerUs: Double) :
+            TimestampSeeker {
             private val block = ByteArray(BLOCK)
+            private var closeUs = CLOSE_US
+            private var stepUs = CLOSE_US
 
             override fun searchForTimestamp(input: ExtractorInput, targetTimestamp: Long): TimestampSearchResult {
                 val from = input.position
@@ -182,25 +226,67 @@ class SeekableExtractor private constructor(private val delegate: Extractor, pri
                     val size = peek(input, block, BLOCK)
                     val at = marks.find(block, 0, size)
                     if (at >= 0) {
-                        val timeUs = marks.timeAt(block, at, size)
+                        val timeUs = marks.timeAt(block, at, size) - offsetUs
                         val position = input.position + at
-                        return when {
-                            timeUs > targetTimestamp -> TimestampSearchResult.overestimatedResult(timeUs, from)
-                            targetTimestamp - timeUs <= CLOSE_US -> TimestampSearchResult.targetFoundResult(position)
-                            else -> TimestampSearchResult.underestimatedResult(timeUs, position)
-                        }
+                        if (timeUs > targetTimestamp) return TimestampSearchResult.overestimatedResult(timeUs, from)
+                        if (targetTimestamp - timeUs > closeUs) return TimestampSearchResult.underestimatedResult(timeUs, position)
+                        input.skipFully(at)
+                        val keyframe = lastKeyframe(input, position, targetTimestamp)
+                        if (keyframe >= 0) return TimestampSearchResult.targetFoundResult(keyframe)
+                        // The group of frames began earlier: a step back, longer every time
+                        val earlierUs = timeUs - stepUs
+                        closeUs = targetTimestamp - earlierUs + CLOSE_US
+                        val earlier = position - (stepUs * bytesPerUs).toLong()
+                        stepUs *= 2
+                        return TimestampSearchResult.overestimatedResult(earlierUs, maxOf(earlier, 0))
                     }
                     // Nothing up to the end: the place is after the last mark
                     if (size < BLOCK) return TimestampSearchResult.overestimatedResult(endUs, from)
                     input.skipFully(BLOCK - marks.headerSize)
                 }
             }
+
+            override fun onSeekFinished() {
+                closeUs = CLOSE_US
+                stepUs = CLOSE_US
+            }
+
+            /** The last mark up to the target with a video keyframe in it, -1 if there is none from here on. */
+            private fun lastKeyframe(input: ExtractorInput, from: Long, targetUs: Long): Long {
+                val matroska = (marks as? ContainerMarks.Matroska)?.takeIf { it.hasKeyframesInside } ?: return from
+                var found = -1L
+                var clusterUs = 0L
+                var cluster = from
+                while (input.position - from < MAX_SCAN) {
+                    val size = peek(input, block, HEADERS)
+                    val element = matroska.element(block, 0, size) ?: break
+                    val timeUs = if (size >= matroska.headerSize) matroska.timeAt(block, 0, size) else -1
+                    if (timeUs >= 0) {
+                        if (timeUs > targetUs) break
+                        clusterUs = timeUs
+                        cluster = input.position
+                        input.skipFully(element.body)
+                        continue
+                    }
+                    val keyframeUs = matroska.keyframeUs(block, element, size)
+                    if (keyframeUs != null) {
+                        if (clusterUs + keyframeUs > targetUs) break
+                        found = cluster
+                    }
+                    if (element.end > MAX_SCAN || input.position + element.end > input.length) break
+                    input.skipFully(element.end.toInt())
+                }
+                return found
+            }
         }
     }
 
     companion object {
         private const val BLOCK = 64 * 1024
-        private const val HEAD = 64 * 1024
+        private const val HEADERS = 1024
+        private const val MAX_SCAN = 64L * 1024 * 1024
+        // The extractor has already gone into the media when it says that there is no index
+        private const val MAX_BEFORE_FIRST = 2L * 1024 * 1024
         private const val FIRST_TAIL = 2L * 1024 * 1024
         private const val MAX_TAIL = 32L * 1024 * 1024
         private const val MAX_LAST_FRAME = 32L * 1024 * 1024

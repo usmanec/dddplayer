@@ -227,3 +227,10 @@ for the session only (`OrientationLogic`, covered by `OrientationLogicTest`).
 **Portrait panel buttons** (Settings, phones only; `portrait_control_buttons`, default `rotate`): which of speed, zoom, PiP, quality, audio, subtitles and rotate sit in the transport row. `PortraitLayout` puts the first half (rounded up) before the transport buttons and the rest after them, settings always last; the other buttons stay in the ⚙ menu. A button hidden in "Control panel buttons" or not applicable (quality with one track) stays gone. "Rotate screen" can now be hidden there too.
 
 **Find subtitles** (subtitle menu) first shows "Search", the title (OK edits it: "Title", "Title (1999)" or "Title S01E05") and the languages with flags (`logic/SubtitleLanguages`; the ticked ones are remembered in `subtitle_search_languages`). An untouched title is searched by the TMDB number from `X-DDD-Ids` if there is one, then by name if that finds nothing; a typed one by itself only. By name `logic/SubtitleSearch` reads the title, year and season/episode from the file name or title, looks up the IMDb id in Cinemeta and asks SubtitleDB (no keys). With the user's OpenSubtitles.com API key (Settings → Subtitles; `SettingsRepository.getOpenSubtitlesApiKey`, kept out of backups) it asks there too; each download from it counts against the daily limit. The picked file is downloaded to the cache and added like "Load from file". A name without the show's title (Lampa's "S2 / Серия 3") cannot be searched until the title is typed.
+
+## Files without an index
+
+MKV, fragmented MP4 and FLV without an index (broken off downloads, unfinished recordings, the format itself) can be seeked: `SeekableExtractor`
+learns the real duration from the last cluster and jumps to the place, getting closer by the time it finds there (`ContainerMarks`, Media3's
+`BinarySearchSeeker`). AVI has no times inside: `LenientAviExtractor` jumps by the share of bytes to the nearest keyframe. Over HTTP this works
+only if the server has announced ranges. Live streams and the rest cannot be seeked, the player says so.

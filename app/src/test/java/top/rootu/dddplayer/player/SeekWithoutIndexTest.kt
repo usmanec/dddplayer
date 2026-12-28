@@ -138,7 +138,7 @@ class SeekWithoutIndexTest {
         assertTrue("$name can be seeked", reader.output.map.isSeekable)
         val endUs = whole.output.video.last().timeUs
         assertEquals("$name: duration", endUs / 1e6, reader.output.map.durationUs / 1e6, if (isExact) 4.0 else endUs / 1e6 * 0.15)
-        for (second in listOf(40, 3, 0, durationS - 5, 21, 55, 56, durationS / 2)) {
+        for (second in listOf(40, 4, 3, 1, 0, durationS - 5, 21, 22, 23, 55, 56, durationS / 2)) {
             val targetUs = second * 1_000_000L
             reader.seek(targetUs) { reader.output.video.any { it.isKey } && reader.output.audio.count { it.hash in sounds } >= 1 }
             val key = reader.output.video.firstOrNull { it.isKey } ?: if (second >= durationS - 5) continue else error("$name at $second: no keyframe")
@@ -146,7 +146,8 @@ class SeekWithoutIndexTest {
             val report = "$name at $second: frame of ${real.timeUs / 1e6} is given for ${key.timeUs / 1e6}"
             if (isExact) {
                 assertEquals(report, real.timeUs, key.timeUs)
-                assertTrue(report, abs(key.timeUs - targetUs) <= 8_000_000)
+                // Not after the target (frames are shown 0.2 s later than decoded): the picture would stand still while the sound goes on
+                assertTrue(report, key.timeUs <= targetUs + 300_000 && targetUs - key.timeUs <= 8_000_000)
             } else {
                 assertTrue(report, abs(real.timeUs - targetUs) <= 12_000_000)
                 assertTrue(report, abs(key.timeUs - targetUs) <= 3_000_000)
@@ -247,5 +248,39 @@ class SeekWithoutIndexTest {
             report.append("${file.name}: $e ${e.stackTrace.take(4)}\n")
         }
         File(folder, "../report.txt").writeText(report.toString())
+    }
+
+    @Test
+    fun `an index that is itself cut off`() {
+        for (name in listOf("full.mkv", "full.avi")) {
+            val data = file(name)
+            check(name, data.copyOf(data.size - if (name == "full.mkv") 150 else 2_000), 90)
+        }
+    }
+
+    @Test
+    fun `times that do not begin with zero`() {
+        // A recording of a stream that had been on for ten hours
+        val data = file("plain.flv")
+        val shiftMs = 36_000_000
+        var at = 13
+        while (at + 11 < data.size) {
+            fun number(from: Int, count: Int) = (from until from + count).fold(0) { all, i -> (all shl 8) or (data[i].toInt() and 0xFF) }
+            val time = number(at + 4, 3) + shiftMs
+            data[at + 4] = (time shr 16).toByte(); data[at + 5] = (time shr 8).toByte(); data[at + 6] = time.toByte(); data[at + 7] = (time ushr 24).toByte()
+            at += 11 + number(at + 1, 3) + 4
+        }
+        check("ten hours.flv", data, 90)
+    }
+
+    @Test
+    fun `a jump takes few requests`() {
+        for (name in listOf("live.mkv", "frag.mp4", "plain.flv")) {
+            val reader = Reader(file(name)).apply { read() }
+            for (second in 0..85 step 5) {
+                reader.seek(second * 1_000_000L) { reader.output.video.any { it.isKey } }
+                assertTrue("$name at $second: ${reader.opened}", reader.opened.size <= 6)
+            }
+        }
     }
 }

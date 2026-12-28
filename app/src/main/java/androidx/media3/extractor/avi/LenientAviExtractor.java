@@ -297,7 +297,12 @@ public final class LenientAviExtractor implements Extractor {
         long boxSize = scratch.readLittleEndianUnsignedInt();
         if (idx1Fourcc == AviExtractor.FOURCC_idx1) {
           state = STATE_READING_IDX1_BODY;
-          idx1BodySize = (int) boxSize;
+          // It may be cut off: the rest of it is of use.
+          idx1BodySize =
+              (int)
+                  (input.getLength() == C.LENGTH_UNSET
+                      ? boxSize
+                      : Math.min(boxSize, input.getLength() - input.getPosition()));
         } else {
           // This one is not idx1, skip to the next box.
           pendingReposition = input.getPosition() + boxSize;
@@ -406,6 +411,10 @@ public final class LenientAviExtractor implements Extractor {
     if (promisedMoviSize > 0 && durationUs > 0 && durationUs != C.TIME_UNSET) {
       if (bodySize < promisedMoviSize) {
         durationUs = (long) (durationUs * (double) bodySize / promisedMoviSize);
+      } else if (checkNotNull(aviHeader).totalFrames > 0) {
+        // The streams may go on in the next RIFF, which is not read.
+        long partUs = aviHeader.totalFrames * (long) aviHeader.frameDurationUs;
+        durationUs = partUs > 0 ? Math.min(durationUs, partUs) : durationUs;
       }
     } else if (main != null && estimatedPlace < ESTIMATE_PLACES) {
       if (!countFrames(input, main)) {
@@ -763,7 +772,7 @@ public final class LenientAviExtractor implements Extractor {
       }
       long size = scratch.readLittleEndianUnsignedInt();
       if (chunkType == AviExtractor.FOURCC_JUNK) {
-        pendingReposition = input.getPosition() + size + 8;
+        pendingReposition = Math.min(input.getPosition() + size + 8, moviEnd);
         return RESULT_CONTINUE;
       }
       input.skipFully(8);
@@ -771,7 +780,7 @@ public final class LenientAviExtractor implements Extractor {
       ChunkReader chunkReader = getChunkReader(chunkType);
       if (chunkReader == null || size > Integer.MAX_VALUE) {
         // No handler for this chunk, or its size is corrupted. We skip it.
-        pendingReposition = input.getPosition() + size;
+        pendingReposition = Math.min(input.getPosition() + size, moviEnd);
         return RESULT_CONTINUE;
       } else {
         UnindexedTrackOutput output = trackOutputs.get(indexOf(chunkReader));
