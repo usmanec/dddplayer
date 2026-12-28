@@ -251,6 +251,29 @@ class HighSpeedFrameLogicTest {
     }
 
     @Test
+    fun `one long stall is not a collapse`() {
+        for ((speed, cap) in listOf(1f to 0f, 1.25f to 60f)) {
+            val player = Player(speed, 60f)
+            assertEquals(cap, player.run(12))
+            // Media3 сбросил разом всё до ключевого кадра
+            player.dropped += 120
+            assertEquals(cap, player.run(30))
+        }
+    }
+
+    @Test
+    fun `seek does not fail a probe`() {
+        val player = Player(2f, 60f)
+        player.run(3, 80)
+        assertEquals(40f, player.run(31))
+        player.detector.onPositionReset(player.now)
+        assertEquals(40f, player.run(8, 20))
+        // Проба идет заново и удается, следующая ступень - 60
+        assertEquals(40f, player.run(10))
+        assertEquals(60f, player.run(40))
+    }
+
+    @Test
     fun `collapse steps down at once even at the start`() {
         val player = Player(2f, 60f)
         assertEquals(30f, player.run(2, 80))

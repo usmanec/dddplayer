@@ -134,7 +134,8 @@ object HighSpeedFrameLogic {
      * (сборка мусора, фоновая работа бокса) не повод полминуты показывать половину кадров. Первые [GRACE_MS] после
      * старта, перемотки или смены скорости сбросы не считаются: 4K на S905X4 в это время дергается и там, где
      * дальше идет ровно. Если за окно выброшено [COLLAPSE_DROPS] и больше, декодер не тянет совсем (4K60 на 2x):
-     * опускаемся сразу на две ступени, не дожидаясь.
+     * опускаемся сразу на две ступени, не дожидаясь. Сбросы при этом должны идти хотя бы [COLLAPSE_MS]: после одной
+     * заминки Media3 перескакивает на ключевой кадр и записывает в сбросы сразу всё до него.
      * С ограничением сбросов нет, поэтому обратно поднимаемся пробой: через [PROBE_MIN_MS] на ступень
      * выше. Пошли сбросы - сразу назад, а следующая проба вдвое позже (до [PROBE_MAX_MS]); продержались
      * [PROBE_OK_MS] - ступень остается.
@@ -146,6 +147,8 @@ object HighSpeedFrameLogic {
         private var windowStartMs = -1L
         private var windowStartDrops = 0
         private var badWindows = 0
+        private var lastDropped = 0
+        private var firstDropMs = -1L
         private var graceUntilMs = -1L
         private var settleUntilMs = -1L
         private var probeDelayMs = PROBE_MIN_MS
@@ -157,6 +160,8 @@ object HighSpeedFrameLogic {
             windowStartMs = -1
             badWindows = 0
             graceUntilMs = nowMs + GRACE_MS
+            // Рывки после перемотки пробу не проваливают: она начнется заново
+            if (probeStartMs >= 0) probeStartMs = graceUntilMs
         }
 
         /**
@@ -184,16 +189,19 @@ object HighSpeedFrameLogic {
             if (nowMs < settleUntilMs) return
             if (windowStartMs < 0) startWindow(nowMs, droppedTotal)
             val drops = droppedTotal - windowStartDrops
+            val dropping = droppedTotal > lastDropped
+            lastDropped = droppedTotal
+            if (dropping && firstDropMs < 0) firstDropMs = nowMs
             val probing = probeStartMs >= 0
             when {
-                drops >= COLLAPSE_DROPS -> stepDown(2, nowMs, fullFps)
-                probing && drops >= DROPS -> stepDown(1, nowMs, fullFps)
+                dropping && drops >= COLLAPSE_DROPS && nowMs - firstDropMs >= COLLAPSE_MS -> stepDown(2, nowMs, fullFps)
+                probing && drops >= DROPS && nowMs >= probeStartMs -> stepDown(1, nowMs, fullFps)
                 probing && nowMs - probeStartMs >= PROBE_OK_MS -> {
                     probeStartMs = -1
                     probeDelayMs = PROBE_MIN_MS
                     nextProbeMs = if (level == 0) Long.MAX_VALUE else nowMs + probeDelayMs
                 }
-                !probing && level > 0 && nowMs >= nextProbeMs -> {
+                !probing && level > 0 && nowMs >= maxOf(nextProbeMs, graceUntilMs) -> {
                     level--
                     probeStartMs = nowMs
                     badWindows = 0
@@ -224,6 +232,8 @@ object HighSpeedFrameLogic {
         private fun startWindow(nowMs: Long, droppedTotal: Int) {
             windowStartMs = nowMs
             windowStartDrops = droppedTotal
+            lastDropped = droppedTotal
+            firstDropMs = -1
         }
 
         /** @param fullFps кадров в секунду на экране без ограничения. @return null - такой ступени нет */
@@ -243,6 +253,7 @@ object HighSpeedFrameLogic {
             const val DROPS = 10
             const val BAD_WINDOWS = 3
             const val COLLAPSE_DROPS = 80
+            const val COLLAPSE_MS = 1000L
             const val MIN_FPS = 22f
             const val PROBE_MIN_MS = 30_000L
             const val PROBE_MAX_MS = 120_000L
