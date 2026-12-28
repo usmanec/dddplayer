@@ -949,11 +949,13 @@ class PlayerManager(
                 val sessionPlayer = object : ForwardingPlayer(player) {
                     // Скорость от внешнего контроллера - тоже выбор пользователя, Sink'и должны о нем знать
                     override fun setPlaybackSpeed(speed: Float) {
+                        if (requestedSpeed == speed) return // может быть придержана, см. holdSpeed
                         requestedSpeed = speed
                         super.setPlaybackSpeed(speed)
                     }
 
                     override fun setPlaybackParameters(playbackParameters: PlaybackParameters) {
+                        if (requestedSpeed == playbackParameters.speed) return
                         requestedSpeed = playbackParameters.speed
                         super.setPlaybackParameters(playbackParameters)
                     }
@@ -1767,6 +1769,8 @@ class PlayerManager(
             debugLog?.finish()
             debugLog = null
             player.release()
+            // Поток плеера мог успеть попросить придержать скорость: новому плееру это не нужно
+            audioRefreshHandler.removeCallbacksAndMessages(null)
         }
         mediaSession?.release()
         mediaSession = null

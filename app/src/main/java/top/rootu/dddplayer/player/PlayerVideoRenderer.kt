@@ -5,6 +5,8 @@ import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.decoder.DecoderInputBuffer
+import androidx.media3.exoplayer.DecoderReuseEvaluation
+import androidx.media3.exoplayer.FormatHolder
 import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
 import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
@@ -70,6 +72,8 @@ class PlayerVideoRenderer(
     }
 
     override fun onDisabled() {
+        // Дальше может идти другой рендерер (dav1d) или один звук: скорость вернуть больше некому
+        speedGovernor.release()?.let { onHoldSpeed(it, it) }
         try {
             super.onDisabled()
         } catch (_: IllegalStateException) {
@@ -80,6 +84,7 @@ class PlayerVideoRenderer(
     }
 
     private val speedGovernor = SpeedGovernor()
+    private var videoFormat: Format? = null
     private val dropDetector = HighSpeedFrameLogic.DropDetector()
     private val showGrid = HighSpeedFrameLogic.ShowGrid()
     private val decodeBudget = HighSpeedFrameLogic.DecodeBudget()
@@ -202,8 +207,24 @@ class PlayerVideoRenderer(
     }
 
     // Декодер не успевает и опорные кадры: лучше показать с опозданием. Отстав на полсекунды, Media3 перескочит на ключевой
+    // (на 1x придержать скорость нельзя, там важнее звук)
     override fun shouldDropOutputBuffer(earlyUs: Long, elapsedRealtimeUs: Long, isLastBuffer: Boolean): Boolean =
-        !dropDetector.onlyReferences && super.shouldDropOutputBuffer(earlyUs, elapsedRealtimeUs, isLastBuffer)
+        !(dropDetector.onlyReferences && requestedSpeed() > 1f) && super.shouldDropOutputBuffer(earlyUs, elapsedRealtimeUs, isLastBuffer)
+
+    override fun onInputFormatChanged(formatHolder: FormatHolder): DecoderReuseEvaluation? {
+        val old = videoFormat
+        val evaluation = super.onInputFormatChanged(formatHolder)
+        val new = formatHolder.format
+        videoFormat = new
+        // Другое видео или качество: ступень и придержанная скорость от прежнего ему не нужны
+        if (old != null && new != null &&
+            (old.width != new.width || old.height != new.height || old.sampleMimeType != new.sampleMimeType || old.frameRate != new.frameRate)
+        ) {
+            dropDetector.reset(SystemClock.elapsedRealtime())
+            speedGovernor.release()?.let { onHoldSpeed(it, it) }
+        }
+        return evaluation
+    }
 
     private fun holdSpeed(lateUs: Long) {
         val requested = requestedSpeed()

@@ -171,6 +171,17 @@ object HighSpeedFrameLogic {
             if (probeStartMs >= 0) probeStartMs = graceUntilMs
         }
 
+        /** Другая скорость или другое видео: ступени заново. */
+        fun reset(nowMs: Long) {
+            level = 0
+            onlyReferences = false
+            probeDelayMs = PROBE_MIN_MS
+            nextProbeMs = Long.MAX_VALUE
+            probeStartMs = -1
+            settleUntilMs = -1
+            onPositionReset(nowMs)
+        }
+
         /**
          * @param frameRate частота видео; 0 - неизвестна (на 1x тогда без ограничения)
          * @param slowed скорость придержана ([SpeedGovernor]): ступени выше не пробуем, пока она не вернется
@@ -179,12 +190,7 @@ object HighSpeedFrameLogic {
         fun capFps(speed: Float, nowMs: Long, droppedTotal: Int, frameRate: Float, slowed: Boolean = false): Float {
             if (speed != this.speed) {
                 this.speed = speed
-                level = 0
-                probeDelayMs = PROBE_MIN_MS
-                nextProbeMs = Long.MAX_VALUE
-                probeStartMs = -1
-                settleUntilMs = -1
-                onPositionReset(nowMs)
+                reset(nowMs)
             }
             val fullFps = frameRate * speed
             // Ступень могла остаться от прошлого видео, где кадров в секунду больше

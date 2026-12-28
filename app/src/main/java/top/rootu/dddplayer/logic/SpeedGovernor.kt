@@ -20,6 +20,16 @@ class SpeedGovernor {
     /** Скорость сейчас ниже выбранной. */
     val isHolding: Boolean get() = factor < 1f
 
+    /** Другое видео или рендерер выключен. @return выбранная скорость, если ее надо вернуть плееру */
+    fun release(): Float? {
+        val held = isHolding
+        factor = 1f
+        failed = 1f
+        slowing = false
+        onPositionReset()
+        return requested.takeIf { held }
+    }
+
     /** Старт или перемотка: скорость сохраняется, отставание считается заново. */
     fun onPositionReset() {
         windowStartMs = -1
@@ -37,10 +47,7 @@ class SpeedGovernor {
         if (requested != this.requested) {
             // Выбранную скорость плееру уже поставили
             this.requested = requested
-            factor = 1f
-            failed = 1f
-            slowing = false
-            onPositionReset()
+            release()
         }
         if (requested <= 1f) return null
         if (windowStartMs < 0) {

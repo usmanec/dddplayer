@@ -57,4 +57,14 @@ class SpeedGovernorTest {
         governor.onFrame(1.5f, 0, 12_020, true)
         assertFalse(governor.isHolding)
     }
+
+    @Test
+    fun `release gives the chosen speed back once`() {
+        val box = Box(2f, 25f, 41f)
+        assertEquals(null, box.governor.release())
+        box.run(20)
+        assertTrue(box.governor.isHolding)
+        assertEquals(2f, box.governor.release())
+        assertEquals(null, box.governor.release())
+    }
 }

@@ -1719,8 +1719,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun applyPlaybackSpeed(speed: Float) {
         _playbackSpeed.value = speed
-        playerManager.requestedSpeed = speed
-        player?.setPlaybackSpeed(speed)
+        // Та же скорость, выбранная еще раз: плеер мог ее придержать, см. SpeedGovernor
+        if (playerManager.requestedSpeed != speed) {
+            playerManager.requestedSpeed = speed
+            player?.setPlaybackSpeed(speed)
+        }
         checkSessionConflicts()
     }
 
