@@ -21,7 +21,7 @@ import kotlin.math.pow
 
 /**
  * Frames around the seek target, in one of three looks ([style]): a single frame, a frame with two small neighbours, both of
- * them still, or a film strip across the screen. The strip slides to a new target and zooms out while the user is seeking fast;
+ * them still, or a film strip. The strip slides to a new target and zooms out while the user is seeking fast;
  * its middle frame is bigger, frames fade in when they are loaded, where there is no frame only a small time is shown.
  * Drawn at the bottom of the view.
  */
@@ -33,7 +33,8 @@ class SeekPreviewStrip @JvmOverloads constructor(
     private val density = resources.displayMetrics.density
     private val framePaint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val emptyPaint = Paint().apply { color = Color.rgb(38, 40, 44) }
-    private val backgroundPaint = Paint().apply { color = Color.argb(120, 0, 0, 0) }
+    // A thin edge around each frame, and nothing behind them: the video stays seen
+    private val outlinePaint = Paint().apply { color = Color.BLACK }
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
         textSize = sp(18f)
@@ -42,14 +43,15 @@ class SeekPreviewStrip @JvmOverloads constructor(
         setShadowLayer(3 * density, 0f, 0f, Color.BLACK)
     }
     private val emptyTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(90, 255, 255, 255)
+        color = Color.argb(160, 255, 255, 255)
         textSize = sp(11f)
         textAlign = Paint.Align.CENTER
+        setShadowLayer(3 * density, 0f, 0f, Color.BLACK)
     }
-    private val bigTimePaint = Paint(textPaint).apply { textSize = sp(28f) }
+    private val bigTimePaint = Paint(textPaint).apply { textSize = sp(22f) }
     private val detailsPaint = Paint(textPaint).apply {
         color = Color.argb(200, 255, 255, 255)
-        textSize = sp(14f)
+        textSize = sp(13f)
         isFakeBoldText = false
     }
     private val tile = RectF()
@@ -123,7 +125,6 @@ class SeekPreviewStrip @JvmOverloads constructor(
             aspect = (frame.width.toFloat() / frame.height).coerceIn(1f, 2.4f)
             val frameWidth = (if (withSides) SIDES_CENTER_DP else SINGLE_DP) * density
             val frameHeight = frameWidth / WIDEST_USUAL
-            canvas.drawRect(0f, bottom - frameHeight - 2 * GAP_DP * density, width.toFloat(), height.toFloat(), backgroundPaint)
             drawStillFrame(canvas, frame, width / 2f, bottom - frameHeight / 2, frameWidth, frameHeight, if (held.isDim) DIM_ALPHA else 255)
             if (withSides && !held.isDim) for (side in intArrayOf(-1, 1)) {
                 val neighbour = preview.frame(held.number + side * stride) ?: continue
@@ -140,8 +141,15 @@ class SeekPreviewStrip @JvmOverloads constructor(
     private fun drawStillFrame(canvas: Canvas, frame: Bitmap, x: Float, y: Float, maxWidth: Float, maxHeight: Float, alpha: Int) {
         val scale = minOf(maxWidth / frame.width, maxHeight / frame.height)
         picture.set(x - frame.width * scale / 2, y - frame.height * scale / 2, x + frame.width * scale / 2, y + frame.height * scale / 2)
+        drawOutline(canvas, picture, alpha / 255f)
         framePaint.alpha = alpha
         canvas.drawBitmap(frame, null, picture, framePaint)
+    }
+
+    private fun drawOutline(canvas: Canvas, frame: RectF, alpha: Float) {
+        val edge = OUTLINE_DP * density
+        outlinePaint.alpha = (OUTLINE_ALPHA * alpha).toInt()
+        canvas.drawRect(frame.left - edge, frame.top - edge, frame.right + edge, frame.bottom + edge, outlinePaint)
     }
 
     private fun drawStrip(canvas: Canvas, preview: SeekPreview, now: Long) {
@@ -168,7 +176,10 @@ class SeekPreviewStrip @JvmOverloads constructor(
         val stripHeight = THIN_HEIGHT_DP * density + (fullHeight - THIN_HEIGHT_DP * density) * opening
         val centerY = height - gap - stripHeight / 2
 
-        canvas.drawRect(0f, centerY - stripHeight / 2 - gap, width.toFloat(), height.toFloat(), backgroundPaint)
+        // Only as wide as the frames that are loaded for it: those that slide farther go under the edge
+        val halfStrip = centerWidth / 2 + SeekPreviewLogic.SIDE_FRAMES * (sideWidth + gap) + OUTLINE_DP * density
+        canvas.save()
+        canvas.clipRect(width / 2f - halfStrip, 0f, width / 2f + halfStrip, height.toFloat())
         // From the edges to the middle: the big tile lies on top
         for (index in (first..last).sortedByDescending { abs(it * stride - position) }) {
             val number = index * stride
@@ -183,6 +194,7 @@ class SeekPreviewStrip @JvmOverloads constructor(
             tile.set(x - halfWidth, centerY - tileWidth / aspect / 2, x + halfWidth, centerY + tileWidth / aspect / 2)
             if (drawTile(canvas, preview, number, tileWidth, now)) animating = true
         }
+        canvas.restore()
         canvas.drawText("$time  $details", width / 2f, centerY - stripHeight / 2 - gap - textPaint.descent() - 2 * density, textPaint)
         if (animating) postInvalidateOnAnimation()
     }
@@ -191,6 +203,7 @@ class SeekPreviewStrip @JvmOverloads constructor(
     private fun drawTile(canvas: Canvas, preview: SeekPreview, number: Int, frameWidth: Float, now: Long): Boolean {
         val frame = preview.frame(number)
         val alpha = if (frame == null) 0f else fade(number, now)
+        if (frame != null) drawOutline(canvas, tile, alpha)
         canvas.save()
         canvas.clipRect(tile)
         if (alpha < 1f) drawTime(canvas, preview, number, frameWidth)
@@ -255,14 +268,16 @@ class SeekPreviewStrip @JvmOverloads constructor(
     private fun sp(value: Float) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, value, resources.displayMetrics)
 
     private companion object {
-        const val CENTER_WIDTH_DP = 192
+        const val CENTER_WIDTH_DP = 128
         const val SIDE_SCALE = 0.64f
-        const val GAP_DP = 4
+        const val GAP_DP = 6
+        const val OUTLINE_DP = 2
+        const val OUTLINE_ALPHA = 160
 
         // The still ones
-        const val SINGLE_DP = 288
-        const val SIDES_CENTER_DP = 240
-        const val SIDE_DP = 128
+        const val SINGLE_DP = 192
+        const val SIDES_CENTER_DP = 160
+        const val SIDE_DP = 88
         const val SIDE_GAP_DP = 12
         const val SIDE_ALPHA = 140
         const val DIM_ALPHA = 100
