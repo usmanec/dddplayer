@@ -47,9 +47,11 @@ class KeyframeDecoder {
             type = mime
             val format = keyframe.format.buildUpon().setSampleMimeType(mime)
                 .setCodecs(keyframe.format.codecs.takeIf { mime == keyframe.format.sampleMimeType }).build()
-            // The software HEVC decoder of Android cannot do 10 bits: those that can go first
+            // The software HEVC decoder of Android cannot do 10 bits: those that can go first. The size and the rate do not count:
+            // software H.264 says no to 4K and to 60 fps, but does one frame in 0.3 s, and it may work in advance
+            val anySize = format.buildUpon().setWidth(Format.NO_VALUE).setHeight(Format.NO_VALUE).setFrameRate(Format.NO_VALUE.toFloat()).build()
             candidates = MediaCodecUtil.getDecoderInfos(mime, false, false)
-                .sortedWith(compareBy({ !it.isFormatSupported(format) }, { it.hardwareAccelerated }))
+                .sortedWith(compareBy({ !it.isFormatSupported(anySize) }, { it.hardwareAccelerated }))
         }
         while (true) {
             val info = candidates.firstOrNull() ?: throw IllegalStateException("No decoder for $mime")
