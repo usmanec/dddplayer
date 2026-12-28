@@ -12,7 +12,7 @@ import androidx.media3.extractor.SeekMap
 import androidx.media3.extractor.TrackOutput
 import androidx.media3.extractor.avi.LenientAviExtractor
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -153,12 +153,12 @@ class LenientAviExtractorTest {
     }
 
     @Test
-    fun `track without index entries makes the file unseekable but playable`() {
+    fun `track without index entries is played and seeked`() {
         for (index in listOf(ByteArray(0), smallIndex)) {
             val output = Output()
             LenientAviExtractor().apply { init(output) }.readAll(smallFile(videoStream(), audioStream, index = index))
 
-            assertFalse(output.map.isSeekable)
+            assertTrue(output.map.isSeekable)
             assertEquals(2, output.sampleTimes.size)
             // Otherwise SampleQueue drops the whole video
             assertEquals(C.BUFFER_FLAG_KEY_FRAME, output.sampleFlags.first())

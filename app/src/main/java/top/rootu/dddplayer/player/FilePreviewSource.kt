@@ -51,7 +51,7 @@ class FilePreviewSource(private val createSource: () -> DataSource, private val 
         checkRanges()
         val candidates = DefaultExtractorsFactory().setTextTrackTranscodingEnabled(false)
             .setSubtitleParserFactory(SubtitleParser.Factory.UNSUPPORTED).createExtractors(uri, emptyMap())
-            .map { if (it.underlyingImplementation is AviExtractor) LenientAviExtractor() else it }
+            .map { if (it.underlyingImplementation is AviExtractor) LenientAviExtractor(true) else SeekableExtractor.wrap(it, canJump = true) }
         val found = withInput(0) { input ->
             candidates.firstOrNull { candidate ->
                 try {

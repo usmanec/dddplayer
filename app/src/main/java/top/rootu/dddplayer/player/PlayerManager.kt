@@ -416,10 +416,14 @@ class PlayerManager(
 
     private val extractorsFactory = object : ExtractorsFactory {
         override fun createExtractors(): Array<Extractor> =
-            wrapAviAudio(wrapHdr10Plus(wrapDovi(defaultExtractorsFactory.createExtractors())))
+            wrapAviAudio(wrapHdr10Plus(wrapDovi(defaultExtractorsFactory.createExtractors())), canJump = false)
 
         override fun createExtractors(uri: android.net.Uri, responseHeaders: Map<String, List<String>>): Array<Extractor> =
-            wrapAviAudio(wrapHdr10Plus(wrapDovi(defaultExtractorsFactory.createExtractors(uri, responseHeaders)))).let { extractors ->
+            canJump(uri, responseHeaders).let { canJump ->
+                val extractors = defaultExtractorsFactory.createExtractors(uri, responseHeaders)
+                for (i in extractors.indices) extractors[i] = SeekableExtractor.wrap(extractors[i], canJump)
+                wrapAviAudio(wrapHdr10Plus(wrapDovi(extractors)), canJump)
+            }.let { extractors ->
                 val listener = keyframeListener(uri) ?: return@let extractors
                 Array(extractors.size) { TapExtractor(extractors[it], listener) }
             }
@@ -434,6 +438,13 @@ class PlayerManager(
         override fun experimentalSetCodecsToParseWithinGopSampleDependencies(codecFlags: Int): ExtractorsFactory =
             apply { defaultExtractorsFactory.experimentalSetCodecsToParseWithinGopSampleDependencies(codecFlags) }
     }
+
+    /** Без частичной загрузки сервер отдает файл только с начала, и каждый прыжок читал бы его целиком. */
+    private fun canJump(uri: android.net.Uri, headers: Map<String, List<String>>): Boolean =
+        uri.scheme?.startsWith("http", ignoreCase = true) != true || headers.any { (name, values) ->
+            name.equals("Accept-Ranges", ignoreCase = true) && values.any { it.contains("bytes", ignoreCase = true) } ||
+                name.equals("Content-Range", ignoreCase = true)
+        }
 
     // Files of the device give previews without any network
     private fun keyframeListener(uri: android.net.Uri?): KeyframeListener? {
@@ -452,10 +463,10 @@ class PlayerManager(
         }
     }
 
-    private fun wrapAviAudio(extractors: Array<Extractor>): Array<Extractor> =
+    private fun wrapAviAudio(extractors: Array<Extractor>, canJump: Boolean): Array<Extractor> =
         Array(extractors.size) { i ->
             if (extractors[i].underlyingImplementation is AviExtractor) {
-                AviAudioReframingExtractorWrapper(LenientAviExtractor())
+                AviAudioReframingExtractorWrapper(LenientAviExtractor(canJump))
             } else {
                 extractors[i]
             }
