@@ -11,6 +11,8 @@ import androidx.media3.extractor.Extractor
 import androidx.media3.extractor.ExtractorInput
 import androidx.media3.extractor.PositionHolder
 import androidx.media3.extractor.SeekMap
+import androidx.media3.extractor.avi.AviExtractor
+import androidx.media3.extractor.avi.LenientAviExtractor
 import androidx.media3.extractor.text.SubtitleParser
 import java.io.IOException
 import kotlin.math.abs
@@ -49,6 +51,7 @@ class FilePreviewSource(private val createSource: () -> DataSource, private val 
         checkRanges()
         val candidates = DefaultExtractorsFactory().setTextTrackTranscodingEnabled(false)
             .setSubtitleParserFactory(SubtitleParser.Factory.UNSUPPORTED).createExtractors(uri, emptyMap())
+            .map { if (it.underlyingImplementation is AviExtractor) LenientAviExtractor() else it }
         val found = withInput(0) { input ->
             candidates.firstOrNull { candidate ->
                 try {
