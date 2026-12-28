@@ -29,7 +29,7 @@ class SpeedGovernorTest {
         // H.264 4K60 на S905X4: 50 опорных в секунду на 2x, успевает 41
         val box = Box(2f, 25f, 41f)
         val late = box.run(60)
-        assertTrue("отставание $late", late.all { it < 250f })
+        assertTrue("отставание $late", late.all { it < 300f })
         assertTrue("скорость ${box.speed}", box.speed in 1.4f..1.75f)
         // Сцена легче - обратно к выбранной
         box.needed = 15f

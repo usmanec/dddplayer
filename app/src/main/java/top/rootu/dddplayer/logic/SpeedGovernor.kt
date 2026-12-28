@@ -3,7 +3,8 @@ package top.rootu.dddplayer.logic
 /**
  * Придерживает ускорение, когда декодер не успевает даже опорные кадры (H.264 4K60 на 2x у S905X4): выкинуть больше
  * нечего, и видео либо отставало бы от звука, либо перескакивало на ключевой кадр, теряя секунды сцены.
- * Отстает - скорость ниже, не отстает [CALM_MS] - понемногу обратно к выбранной. Ниже 1x не опускается.
+ * Отстает и не догоняет - скорость ниже, не отстает - обратно к выбранной: быстро почти до той, на которой
+ * отстал ([failed]), дальше понемногу. Ниже 1x не опускается.
  */
 class SpeedGovernor {
     private var requested = 1f
@@ -12,6 +13,9 @@ class SpeedGovernor {
     private var lateSumMs = 0L
     private var frames = 0
     private var calmSinceMs = -1L
+    private var lastLateMs = 0L
+    private var failed = 1f
+    private var slowing = false
 
     /** Скорость сейчас ниже выбранной. */
     val isHolding: Boolean get() = factor < 1f
@@ -20,6 +24,7 @@ class SpeedGovernor {
     fun onPositionReset() {
         windowStartMs = -1
         calmSinceMs = -1
+        lastLateMs = 0
     }
 
     /**
@@ -33,6 +38,8 @@ class SpeedGovernor {
             // Выбранную скорость плееру уже поставили
             this.requested = requested
             factor = 1f
+            failed = 1f
+            slowing = false
             onPositionReset()
         }
         if (requested <= 1f) return null
@@ -47,11 +54,20 @@ class SpeedGovernor {
         val late = lateSumMs / frames
         windowStartMs = -1
         if (late > CALM_LATE_MS) calmSinceMs = -1 else if (calmSinceMs < 0) calmSinceMs = nowMs
+        // Новая скорость слышна не сразу (звук уже в буфере), и отставание уходит постепенно: пока уходит, ниже не надо
+        val catchingUp = late < lastLateMs - CATCH_UP_MS
+        lastLateMs = late
+        val nearFailed = factor > failed - NEAR
         val next = when {
-            active && late > LATE_MS -> maxOf(factor - if (late > VERY_LATE_MS) 2 * DOWN else DOWN, 1f / requested)
-            factor < 1f && calmSinceMs >= 0 && nowMs - calmSinceMs >= CALM_MS -> {
+            active && late > LATE_MS && !catchingUp -> {
+                if (!slowing) failed = factor
+                slowing = true
+                maxOf(factor - if (late > VERY_LATE_MS) 2 * DOWN else DOWN, 1f / requested)
+            }
+            factor < 1f && calmSinceMs >= 0 && nowMs - calmSinceMs >= (if (nearFailed) CALM_MS else FAST_CALM_MS) -> {
                 calmSinceMs = nowMs
-                minOf(factor + UP, 1f)
+                slowing = false
+                minOf(factor + if (nearFailed) UP else FAST_UP, 1f)
             }
             else -> factor
         }
@@ -68,5 +84,9 @@ class SpeedGovernor {
         const val CALM_MS = 3000L
         const val DOWN = 0.06f
         const val UP = 0.03f
+        const val CATCH_UP_MS = 30L
+        const val NEAR = 0.12f
+        const val FAST_CALM_MS = 500L
+        const val FAST_UP = 0.06f
     }
 }

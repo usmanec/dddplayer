@@ -237,7 +237,7 @@ object HighSpeedFrameLogic {
             // Новая ступень оценивается с чистого окна после паузы
             windowStartMs = -1
             badWindows = 0
-            settleUntilMs = nowMs + SETTLE_MS
+            settleUntilMs = nowMs + if (steps > 1) COLLAPSE_MS else SETTLE_MS
         }
 
         private fun startWindow(nowMs: Long, droppedTotal: Int) {
