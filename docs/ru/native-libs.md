@@ -257,4 +257,4 @@ meson --version
 `previewdec/jni/ddd_previewdec.c`: статический FFmpeg `release/6.0` только с декодером `hevc` раскодирует один ключевой кадр и сразу
 уменьшает его. Программный HEVC в Android не умеет 10 бит, а второй аппаратный декодер 4K на S905X4 не помещается в память.
 Сборка: `./previewdec/build_previewdec.sh <NDK>` кладет библиотеки в `app/src/main/jniLibs/<abi>/`; в CI - workflow
-«Build preview decoder» (на push в `previewdec/`).
+«Build preview decoder» (запускается вручную).
