@@ -98,9 +98,9 @@ class PlayerVideoRenderer(
         val format = codecInputFormat
         val data = buffer.data
         frameRateEstimator.onInput(buffer.timeUs)
-        if (afterSkip && buffer.isKeyFrame) {
+        if (buffer.isKeyFrame) {
+            skippedToUs = if (afterSkip) buffer.timeUs else C.TIME_UNSET
             afterSkip = false
-            skippedToUs = buffer.timeUs
         }
         if (skippedToUs != C.TIME_UNSET && buffer.timeUs < skippedToUs) {
             buffer.clear()
