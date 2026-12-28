@@ -1,6 +1,7 @@
 package top.rootu.dddplayer.player
 
 import android.os.SystemClock
+import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
@@ -15,7 +16,6 @@ import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
 import top.rootu.dddplayer.data.SettingsRepository
 import top.rootu.dddplayer.logic.DolbyVisionLogic
 import top.rootu.dddplayer.logic.HighSpeedFrameLogic
-import top.rootu.dddplayer.logic.SpeedGovernor
 import java.nio.ByteBuffer
 
 /**
@@ -39,11 +39,7 @@ class PlayerVideoRenderer(
     /** Предел частоты кадров из настроек: авто ([HighSpeedFrameLogic.DropDetector]), выкл или фиксированный предел */
     private val speedFps: Int,
     /** Декодеры, упавшие в ходе декодирования текущего видео (в отличие от configure, сам Media3 их не обходит) */
-    private val excludedDecoders: Set<String> = emptySet(),
-    /** Скорость, выбранная пользователем: фактическая может быть ниже, см. [onHoldSpeed] */
-    private val requestedSpeed: () -> Float,
-    /** Декодер не успевает: просит плеер идти с этой скоростью (из потока воспроизведения), см. [SpeedGovernor] */
-    private val onHoldSpeed: (requested: Float, speed: Float) -> Unit
+    private val excludedDecoders: Set<String> = emptySet()
 ) : MediaCodecVideoRenderer(builder) {
 
     override fun supportsFormat(mediaCodecSelector: MediaCodecSelector, format: Format): Int =
@@ -72,8 +68,6 @@ class PlayerVideoRenderer(
     }
 
     override fun onDisabled() {
-        // Дальше может идти другой рендерер (dav1d) или один звук: скорость вернуть больше некому
-        speedGovernor.release()?.let { onHoldSpeed(it, it) }
         try {
             super.onDisabled()
         } catch (_: IllegalStateException) {
@@ -83,13 +77,15 @@ class PlayerVideoRenderer(
         }
     }
 
-    private val speedGovernor = SpeedGovernor()
     private var videoFormat: Format? = null
     private val dropDetector = HighSpeedFrameLogic.DropDetector()
     private val showGrid = HighSpeedFrameLogic.ShowGrid()
     private val decodeBudget = HighSpeedFrameLogic.DecodeBudget()
     private val frameRateEstimator = HighSpeedFrameLogic.FrameRateEstimator()
     private var lastShownPtsUs: Long? = null
+    private var lateUs = 0L
+    private var afterSkip = false
+    private var skippedToUs = C.TIME_UNSET
     private var hevcMaxTemporalId = 0
 
     /** В видео встретились кадры, которые можно не декодировать */
@@ -102,6 +98,15 @@ class PlayerVideoRenderer(
         val format = codecInputFormat
         val data = buffer.data
         frameRateEstimator.onInput(buffer.timeUs)
+        if (afterSkip && buffer.isKeyFrame) {
+            afterSkip = false
+            skippedToUs = buffer.timeUs
+        }
+        if (skippedToUs != C.TIME_UNSET && buffer.timeUs < skippedToUs) {
+            buffer.clear()
+            decoderCounters.skippedInputBufferCount++
+            return true
+        }
         // Слои HEVC отслеживаем по всем кадрам: кадр "_N" неопорный только на верхнем слое
         val hevcHeader = if (format?.sampleMimeType == MimeTypes.VIDEO_H265 && data != null) {
             HighSpeedFrameLogic.hevcSliceHeader(data, data.position()).also {
@@ -198,7 +203,7 @@ class PlayerVideoRenderer(
         )
         if (processed) {
             lastShownPtsUs = bufferPresentationTimeUs
-            if (state == STATE_STARTED && speedFps == SettingsRepository.SPEED_FPS_AUTO) holdSpeed(positionUs - bufferPresentationTimeUs)
+            lateUs = positionUs - bufferPresentationTimeUs
         }
         if (!isDecodeOnlyBuffer && decoderCounters.skippedOutputBufferCount > skippedBefore) {
             showGrid.onSameRefresh(bufferPresentationTimeUs, playbackSpeed, capFps, frameRate())
@@ -206,37 +211,49 @@ class PlayerVideoRenderer(
         return processed
     }
 
-    // Декодер не успевает и опорные кадры: лучше показать с опозданием. Отстав на полсекунды, Media3 перескочит на ключевой
-    // (на 1x придержать скорость нельзя, там важнее звук)
+    // Декодер не успевает и опорные кадры: лучше показать с опозданием, а догонять перед ключевыми, см. render
     override fun shouldDropOutputBuffer(earlyUs: Long, elapsedRealtimeUs: Long, isLastBuffer: Boolean): Boolean =
-        !(dropDetector.onlyReferences && requestedSpeed() > 1f) && super.shouldDropOutputBuffer(earlyUs, elapsedRealtimeUs, isLastBuffer)
+        !dropDetector.onlyReferences && super.shouldDropOutputBuffer(earlyUs, elapsedRealtimeUs, isLastBuffer)
+
+    override fun shouldDropBuffersToKeyframe(earlyUs: Long, elapsedRealtimeUs: Long, isLastBuffer: Boolean): Boolean =
+        !dropDetector.onlyReferences && super.shouldDropBuffersToKeyframe(earlyUs, elapsedRealtimeUs, isLastBuffer)
+
+    /**
+     * Отстали, а ключевой кадр вот-вот должен быть на экране: пропускаем хвост перед ним и дальше идем вовремя.
+     * Media3 делает это сам, но поздно (отстав на 500 мс и уже пройдя ключевой) и со сбросом декодера, что стоит еще кадров.
+     */
+    override fun render(positionUs: Long, elapsedRealtimeUs: Long) {
+        if (dropDetector.onlyReferences && state == STATE_STARTED && lateUs > LATE_US * playbackSpeed) {
+            val dueUs = positionUs + (DECODE_AHEAD_US * playbackSpeed).toLong()
+            if (skipSource(dueUs) > 0) {
+                // Кадры, что показываются раньше этого ключевого, ссылаются на пропущенные
+                afterSkip = true
+                lateUs = 0
+            }
+        }
+        super.render(positionUs, elapsedRealtimeUs)
+    }
 
     override fun onInputFormatChanged(formatHolder: FormatHolder): DecoderReuseEvaluation? {
         val old = videoFormat
         val evaluation = super.onInputFormatChanged(formatHolder)
         val new = formatHolder.format
         videoFormat = new
-        // Другое видео или качество: ступень и придержанная скорость от прежнего ему не нужны
+        // Другое видео или качество: ступень от прежнего ему не нужна
         if (old != null && new != null &&
             (old.width != new.width || old.height != new.height || old.sampleMimeType != new.sampleMimeType || old.frameRate != new.frameRate)
         ) {
             dropDetector.reset(SystemClock.elapsedRealtime())
-            speedGovernor.release()?.let { onHoldSpeed(it, it) }
         }
         return evaluation
-    }
-
-    private fun holdSpeed(lateUs: Long) {
-        val requested = requestedSpeed()
-        speedGovernor.onFrame(
-            requested, (lateUs / 1000 / playbackSpeed).toLong(), SystemClock.elapsedRealtime(), dropDetector.onlyReferences
-        )?.let { onHoldSpeed(requested, it) }
     }
 
     override fun onPositionReset(positionUs: Long, joining: Boolean, sampleStreamWasReset: Boolean) {
         super.onPositionReset(positionUs, joining, sampleStreamWasReset)
         dropDetector.onPositionReset(SystemClock.elapsedRealtime())
-        speedGovernor.onPositionReset()
+        lateUs = 0
+        afterSkip = false
+        skippedToUs = C.TIME_UNSET
         av1Parser.reset()
         hasNonReference = false
         showGrid.reset()
@@ -248,10 +265,9 @@ class PlayerVideoRenderer(
     private fun capFps(): Float = when {
         speedFps == SettingsRepository.SPEED_FPS_AUTO ->
             dropDetector.capFps(
-                requestedSpeed(), SystemClock.elapsedRealtime(), decoderCounters.droppedBufferCount,
+                playbackSpeed, SystemClock.elapsedRealtime(), decoderCounters.droppedBufferCount,
                 // На 1x режем, только если это облегчит декодер: иначе он все равно разбирает все кадры
-                if (requestedSpeed() > 1f || hasNonReference) frameRate() else 0f,
-                speedGovernor.isHolding
+                if (playbackSpeed > 1f || hasNonReference) frameRate() else 0f
             )
         speedFps > 0 -> speedFps.toFloat()
         else -> 0f
@@ -261,6 +277,10 @@ class PlayerVideoRenderer(
         name.startsWith(HISILICON_DECODER_PREFIX) || super.codecNeedsSetOutputSurfaceWorkaround(name)
 
     private companion object {
+        const val LATE_US = 60_000L
+
+        /** Столько ключевой кадр идет от очереди до экрана */
+        const val DECODE_AHEAD_US = 150_000L
         const val HISILICON_DECODER_PREFIX = "OMX.hisi."
     }
 }

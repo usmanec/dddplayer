@@ -138,7 +138,7 @@ object HighSpeedFrameLogic {
      * заминки Media3 перескакивает на ключевой кадр и записывает в сбросы сразу всё до него.
      * Последняя ступень, [onlyReferences]: декодируются одни опорные кадры и показываются даже с опозданием.
      * Когда декодер медленнее и их (H.264 4K60 на 2x: 50 в секунду, S905X4 успевает около 40), плеер иначе выбрасывал
-     * каждый опоздавший, и на экран попадало 7-9 к/с.
+     * каждый опоздавший, и на экран попадало 7-9 к/с. Отставание снимается перед ключевыми кадрами, см. PlayerVideoRenderer.
      * С ограничением сбросов нет, поэтому обратно поднимаемся пробой: через [PROBE_MIN_MS] на ступень
      * выше. Пошли сбросы - сразу назад, а следующая проба вдвое позже (до [PROBE_MAX_MS]); продержались
      * [PROBE_OK_MS] - ступень остается.
@@ -184,10 +184,9 @@ object HighSpeedFrameLogic {
 
         /**
          * @param frameRate частота видео; 0 - неизвестна (на 1x тогда без ограничения)
-         * @param slowed скорость придержана ([SpeedGovernor]): ступени выше не пробуем, пока она не вернется
          * @return предел к/с на экране, 0 - без ограничения
          */
-        fun capFps(speed: Float, nowMs: Long, droppedTotal: Int, frameRate: Float, slowed: Boolean = false): Float {
+        fun capFps(speed: Float, nowMs: Long, droppedTotal: Int, frameRate: Float): Float {
             if (speed != this.speed) {
                 this.speed = speed
                 reset(nowMs)
@@ -195,12 +194,12 @@ object HighSpeedFrameLogic {
             val fullFps = frameRate * speed
             // Ступень могла остаться от прошлого видео, где кадров в секунду больше
             if (fullFps > 0f) while (level > 0 && !(cap(level, fullFps) != null || onlyReferences && exists(level, fullFps))) level--
-            update(nowMs, droppedTotal, fullFps, slowed)
+            update(nowMs, droppedTotal, fullFps)
             onlyReferences = level > 0 && cap(level, fullFps) == null && exists(level, fullFps)
             return if (onlyReferences) CAP_LEVELS[0] else cap(level, fullFps) ?: 0f
         }
 
-        private fun update(nowMs: Long, droppedTotal: Int, fullFps: Float, slowed: Boolean) {
+        private fun update(nowMs: Long, droppedTotal: Int, fullFps: Float) {
             if (nowMs < settleUntilMs) return
             if (windowStartMs < 0) startWindow(nowMs, droppedTotal)
             val drops = droppedTotal - windowStartDrops
@@ -216,7 +215,7 @@ object HighSpeedFrameLogic {
                     probeDelayMs = PROBE_MIN_MS
                     nextProbeMs = if (level == 0) Long.MAX_VALUE else nowMs + probeDelayMs
                 }
-                !probing && !slowed && level > 0 && nowMs >= maxOf(nextProbeMs, graceUntilMs) -> {
+                !probing && level > 0 && nowMs >= maxOf(nextProbeMs, graceUntilMs) -> {
                     level--
                     probeStartMs = nowMs
                     badWindows = 0

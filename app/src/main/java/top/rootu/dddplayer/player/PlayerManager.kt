@@ -179,11 +179,6 @@ class PlayerManager(
     @Volatile
     var requestedSpeed = 1f
 
-    /** Декодер не успевает: придержать скорость, выбранная ([requestedSpeed]) не меняется. Вызывается из потока плеера. */
-    private fun holdSpeed(requested: Float, speed: Float) {
-        audioRefreshHandler.post { if (requestedSpeed == requested) exoPlayer?.setPlaybackSpeed(speed) }
-    }
-
     /**
      * Смену скорости при битстриме берет на себя SpeedDecodeSink: звук декодируется и ускоряется сам
      * (число каналов - настройка "Каналы при ускорении"), вопрос о выключении проброса не нужен.
@@ -646,9 +641,7 @@ class PlayerManager(
                         .setMaxDroppedFramesToNotify(DefaultRenderersFactory.MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY),
                     mapDvToHevc,
                     settingsRepo.getSpeedFps(),
-                    failedVideoDecoders,
-                    { requestedSpeed },
-                    ::holdSpeed
+                    failedVideoDecoders
                 )
             }
 
@@ -949,13 +942,11 @@ class PlayerManager(
                 val sessionPlayer = object : ForwardingPlayer(player) {
                     // Скорость от внешнего контроллера - тоже выбор пользователя, Sink'и должны о нем знать
                     override fun setPlaybackSpeed(speed: Float) {
-                        if (requestedSpeed == speed) return // может быть придержана, см. holdSpeed
                         requestedSpeed = speed
                         super.setPlaybackSpeed(speed)
                     }
 
                     override fun setPlaybackParameters(playbackParameters: PlaybackParameters) {
-                        if (requestedSpeed == playbackParameters.speed) return
                         requestedSpeed = playbackParameters.speed
                         super.setPlaybackParameters(playbackParameters)
                     }
@@ -1769,8 +1760,6 @@ class PlayerManager(
             debugLog?.finish()
             debugLog = null
             player.release()
-            // Поток плеера мог успеть попросить придержать скорость: новому плееру это не нужно
-            audioRefreshHandler.removeCallbacksAndMessages(null)
         }
         mediaSession?.release()
         mediaSession = null
