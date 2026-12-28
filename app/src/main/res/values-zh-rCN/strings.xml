@@ -731,4 +731,5 @@
     <string name="pref_preview_background_desc">在其他应用或设置中时，画面仍保留在内存中，返回后立即可用</string>
     <string name="memory_up_to_mb">最多 %d MB</string>
     <string name="memory_auto_up_to_mb">自动，最多 %d MB</string>
+    <string name="seek_unavailable">此文件无法快进或快退</string>
 </resources>

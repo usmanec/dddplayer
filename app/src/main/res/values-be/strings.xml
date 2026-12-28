@@ -729,4 +729,5 @@
     <string name="pref_preview_background_desc">Пакуль вы ў іншай праграме або ў наладах, кадры застаюцца ў памяці і гатовыя адразу пасля вяртання</string>
     <string name="memory_up_to_mb">да %d МБ</string>
     <string name="memory_auto_up_to_mb">Аўта, да %d МБ</string>
+    <string name="seek_unavailable">У гэтым файле перамотка немагчымая</string>
 </resources>

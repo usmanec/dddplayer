@@ -1632,9 +1632,26 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     // --- Player Controls ---
-    fun seekForward() = playerManager.seekForward()
-    fun seekBack() = playerManager.seekBack()
+    fun seekForward() { if (canSeek()) playerManager.seekForward() }
+    fun seekBack() { if (canSeek()) playerManager.seekBack() }
+
+    /** Файл без перемотки (AVI без индекса дорожки) ExoPlayer на любую перемотку начинает сначала. */
+    private fun canSeek(): Boolean {
+        val p = player ?: return true
+        val timeline = p.currentTimeline
+        if (timeline.isEmpty) return true
+        val window = timeline.getWindow(p.currentMediaItemIndex, androidx.media3.common.Timeline.Window())
+        // Пока файл не прочитан, о нем еще ничего не известно: сюда приходит и сохраненная позиция
+        if (window.isPlaceholder || window.isSeekable || window.isLive) return true
+        _toastMessage.value = getApplication<Application>().getString(R.string.seek_unavailable)
+        return false
+    }
+
     fun seekTo(pos: Long) {
+        if (!canSeek()) {
+            refreshPosition()
+            return
+        }
         player?.seekTo(pos)
         _currentPosition.value = pos
         updateActiveSkipSegment(pos)

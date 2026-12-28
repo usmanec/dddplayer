@@ -748,4 +748,5 @@
     <string name="pref_preview_background_desc">While you are in another app or in the settings, the frames stay in memory and are ready when you come back</string>
     <string name="memory_up_to_mb">up to %d MB</string>
     <string name="memory_auto_up_to_mb">Auto, up to %d MB</string>
+    <string name="seek_unavailable">This file cannot be seeked</string>
 </resources>
