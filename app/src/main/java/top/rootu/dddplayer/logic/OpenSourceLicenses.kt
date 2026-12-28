@@ -13,7 +13,7 @@ object OpenSourceLicenses {
         Component("DDD Video Player", "GPL-3.0", "https://github.com/usmanec/dddplayer"),
         Component(
             "AndroidX Media3", "Apache-2.0", "https://github.com/androidx/media",
-            "ExoPlayer, HLS, DASH, SmoothStreaming, RTSP, OkHttp DataSource, UI, Session, decoder_ffmpeg, decoder_av1"
+            "ExoPlayer, HLS, DASH, SmoothStreaming, RTSP, OkHttp DataSource, UI, Session, decoder_ffmpeg, decoder_av1, modified AviExtractor"
         ),
         Component(
             "AndroidX", "Apache-2.0", "https://developer.android.com/jetpack/androidx",

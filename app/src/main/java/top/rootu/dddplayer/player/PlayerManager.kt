@@ -63,6 +63,7 @@ import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.Extractor
 import androidx.media3.extractor.ExtractorsFactory
 import androidx.media3.extractor.avi.AviExtractor
+import androidx.media3.extractor.avi.LenientAviExtractor
 import androidx.media3.extractor.mkv.MatroskaExtractor
 import androidx.media3.extractor.mp4.FragmentedMp4Extractor
 import androidx.media3.extractor.text.DefaultSubtitleParserFactory
@@ -454,7 +455,7 @@ class PlayerManager(
     private fun wrapAviAudio(extractors: Array<Extractor>): Array<Extractor> =
         Array(extractors.size) { i ->
             if (extractors[i].underlyingImplementation is AviExtractor) {
-                AviAudioReframingExtractorWrapper(extractors[i])
+                AviAudioReframingExtractorWrapper(LenientAviExtractor())
             } else {
                 extractors[i]
             }
