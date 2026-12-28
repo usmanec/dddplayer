@@ -33,7 +33,7 @@ static void shrink(const AVFrame *f, int shift, int width, int height, jint *out
 
 // data: the parameter sets and the frame, Annex B. Returns width, height and the pixels (ARGB), or null
 JNIEXPORT jintArray JNICALL Java_top_rootu_dddplayer_player_HevcKeyframeJni_decode(
-        JNIEnv *env, jobject thiz, jbyteArray data, jint maxWidth, jint maxHeight) {
+        JNIEnv *env, jobject thiz, jbyteArray data, jint maxWidth, jint maxHeight, jint threads) {
     jintArray result = NULL;
     jint *pixels = NULL;
     const AVCodec *codec = avcodec_find_decoder(AV_CODEC_ID_HEVC);
@@ -44,7 +44,9 @@ JNIEXPORT jintArray JNICALL Java_top_rootu_dddplayer_player_HevcKeyframeJni_deco
     if (!context || !packet || !frame || av_new_packet(packet, size) < 0) goto end;
     (*env)->GetByteArrayRegion(env, data, 0, size, (jbyte *) packet->data);
     packet->flags |= AV_PKT_FLAG_KEY;
-    context->thread_count = 1;
+    // Rows of blocks are decoded side by side if the encoder allows it (x265 does)
+    context->thread_type = FF_THREAD_SLICE;
+    context->thread_count = threads;
     // The blocks it smooths are smaller than a pixel of the preview
     context->skip_loop_filter = AVDISCARD_ALL;
     if (avcodec_open2(context, codec, NULL) < 0) goto end;

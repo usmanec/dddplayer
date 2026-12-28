@@ -61,7 +61,7 @@ class KeyframeDecoder {
         }
         if (mime == MimeTypes.VIDEO_H265 && ownCanDecode) {
             isHardware = false
-            HevcKeyframeJni.picture(keyframe.format.initializationData, keyframe.data, maxWidth, maxHeight)?.let { return it }
+            HevcKeyframeJni.picture(keyframe.format.initializationData, keyframe.data, maxWidth, maxHeight, isUrgent = allowHardware)?.let { return it }
             ownCanDecode = false
         }
         while (true) {
