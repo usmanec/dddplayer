@@ -19,6 +19,7 @@ import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
@@ -750,6 +751,15 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             ioRetryCount = 0 // Сброс счетчика при смене видео
             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) markFinished(activeSettingsKey)
             handleMediaItemTransition(mediaItem)
+            // A gapless transition stays in STATE_READY, so the new duration has to be taken here
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) _duration.value = player?.duration
+        }
+
+        // The duration can become known or more exact while the video is playing
+        override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+            val p = player ?: return
+            val duration = p.duration
+            if (duration > 0 && !p.isCurrentMediaItemLive && duration != _duration.value) _duration.value = duration
         }
 
         override fun onRenderedFirstFrame() {
