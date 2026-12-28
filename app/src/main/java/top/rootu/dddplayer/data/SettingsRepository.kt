@@ -502,9 +502,9 @@ class SettingsRepository private constructor(context: Context) {
     fun getSpeedFps(): Int = prefs.getInt("speed_fps", SPEED_FPS_AUTO)
     fun setSpeedFps(fps: Int) = prefs.edit { putInt("speed_fps", fps) }
 
-    /** Ступень ограничения, с которой начинать такое видео (0 - без нее), см. HighSpeedFrameLogic.DropDetector. */
+    /** Ступень ограничения, с которой начинать такое видео (0 - без нее, с минусом - понадобилась один раз), см. HighSpeedFrameLogic.DropDetector. */
     fun getFrameLevel(kind: String): Int = prefs.getInt("frame_level $kind", 0)
-    fun setFrameLevel(kind: String, level: Int) = prefs.edit { if (level > 0) putInt("frame_level $kind", level) else remove("frame_level $kind") }
+    fun setFrameLevel(kind: String, level: Int) = prefs.edit { if (level != 0) putInt("frame_level $kind", level) else remove("frame_level $kind") }
 
     fun getVideoDecoderPriority(): Int =
         prefs.getInt("video_decoder_priority", legacyDecoderPriority(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON))

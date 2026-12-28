@@ -202,7 +202,8 @@ object HighSpeedFrameLogic {
      * Ступень, на которую упали после завала, запоминается ([memory]): следующее такое видео начинается сразу с нее, без
      * рывков первых секунд, а выше поднимается теми же пробами. На старте нужен запас: 4K60 на 2x шло и на ступени выше, но
      * начатое с нее захлебывалось. Поэтому же держим запас в одну ступень: поднялись пробой - запомненное поднимаем следом.
-     * Завал посреди видео ([START_MS]) о старте ничего не говорит.
+     * Завал посреди видео ([START_MS]) о старте ничего не говорит, а одиночный мог быть случайным (переключились с 4K, и
+     * приставка еще освобождала декодер): он записывается с минусом и действует, если повторился при следующем старте.
      */
     class DropDetector(private val memory: LevelMemory? = null) {
         private var speed = 1f
@@ -222,6 +223,8 @@ object HighSpeedFrameLogic {
         private var kind: String? = null
         private var kindFps = 0
         private var recalledMs = 0L
+        private var isStarting = false
+        private var knownAtStart = 0
         private var pausedAtMs = -1L
 
         /** Декодировать только опорные кадры и показывать опоздавшие, предел частоты тогда 60. */
@@ -273,7 +276,9 @@ object HighSpeedFrameLogic {
             this.kind = kind
             kindFps = fullFps.roundToInt()
             recalledMs = nowMs
+            isStarting = true
             val known = memory?.recall(kind, kindFps) ?: 0
+            knownAtStart = known
             if (known <= level || !exists(known, fullFps)) return
             level = known
             onlyReferences = cap(level, fullFps) == null
@@ -312,6 +317,11 @@ object HighSpeedFrameLogic {
         private fun update(nowMs: Long, droppedTotal: Int, fullFps: Float) {
             if (nowMs < settleUntilMs) return
             if (windowStartMs < 0) startWindow(nowMs, droppedTotal)
+            if (isStarting && nowMs - recalledMs >= START_MS) {
+                isStarting = false
+                // Начали без запаса и не захлебнулись
+                if (knownAtStart < 0) kind?.let { if (memory?.recall(it, kindFps) == knownAtStart) memory.remember(it, kindFps, 0) }
+            }
             val drops = droppedTotal - windowStartDrops
             val dropping = droppedTotal > lastDropped
             lastDropped = droppedTotal
@@ -350,7 +360,7 @@ object HighSpeedFrameLogic {
                 probeDelayMs = minOf(probeDelayMs * 2, PROBE_MAX_MS)
             }
             repeat(steps) { if (exists(level + 1, fullFps)) level++ }
-            if (steps > 1 && nowMs - recalledMs < START_MS) kind?.let { memory?.remember(it, kindFps, level) }
+            if (steps > 1 && isStarting) kind?.let { memory?.remember(it, kindFps, if (knownAtStart != 0) level else -level) }
             onlyReferences = level > 0 && cap(level, fullFps) == null
             nextProbeMs = nowMs + probeDelay()
             // Новая ступень оценивается с чистого окна после паузы

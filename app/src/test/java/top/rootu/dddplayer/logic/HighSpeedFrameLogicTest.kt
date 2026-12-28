@@ -413,8 +413,11 @@ class HighSpeedFrameLogicTest {
         // Обычное снижение не запоминается: старт оно не портило
         Player(2f, 60f, memory).also { it.run(10); it.run(8, 10) }
         assertEquals(0, memory.size)
-        val first = Player(2f, 60f, memory)
-        assertEquals(30f, first.run(2, 80))
+        // Первый раз мог быть случайным, действует повторившийся
+        assertEquals(30f, Player(2f, 60f, memory).run(2, 80))
+        assertEquals(mapOf(120 to -2), memory.toMap())
+        assertEquals(60f, Player(2f, 60f, memory).run(1))
+        assertEquals(30f, Player(2f, 60f, memory).run(2, 80))
         assertEquals(mapOf(120 to 2), memory.toMap())
 
         val next = Player(2f, 60f, memory)
@@ -460,5 +463,14 @@ class HighSpeedFrameLogicTest {
         // Проба началась заново после перемотки и удалась, следующая - через полминуты
         assertEquals(40f, player.run(22))
         assertEquals(60f, player.run(40))
+    }
+
+    @Test
+    fun `a single rough start is forgotten after a good one`() {
+        val memory = Memory()
+        Player(2f, 60f, memory).also { it.run(6, 80) } // два завала за один старт - все еще один раз
+        assertTrue("${memory[120]}", memory.getValue(120) < 0)
+        assertEquals(60f, Player(2f, 60f, memory).run(21))
+        assertEquals(0, memory[120])
     }
 }
