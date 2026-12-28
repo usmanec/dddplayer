@@ -6,7 +6,7 @@ import android.util.Log
 /** HEVC keyframes for previews, 10 bits too (libdddpreviewdec.so, sources in previewdec/jni). */
 object HevcKeyframeJni {
 
-    private val isAvailable: Boolean by lazy {
+    val isAvailable: Boolean by lazy {
         runCatching { System.loadLibrary("dddpreviewdec") }
             .onFailure { Log.w("SeekPreview", "libdddpreviewdec not loaded: ${it.message}") }
             .isSuccess
@@ -17,7 +17,6 @@ object HevcKeyframeJni {
      * 0.3-0.4 s on S905X4 instead of 0.7.
      */
     fun picture(headers: List<ByteArray>, frame: ByteArray, maxWidth: Int, maxHeight: Int, isUrgent: Boolean): Bitmap? {
-        if (!isAvailable) return null
         val data = ByteArray(headers.sumOf { it.size } + frame.size)
         var size = 0
         for (part in headers + frame) {

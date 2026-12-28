@@ -718,6 +718,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             _isPlaying.value = isPlaying
+            // The timer below may stop at once
+            if (player?.playWhenReady == false && seekPreviewLoaderLazy.isInitialized()) seekPreviewLoaderLazy.value.isPlayerBusy = false
             if (isPlaying) positionSavedUri = null // отсчет заново, см. savePositionSometimes
             updateProgressUpdaterState()
         }

@@ -47,6 +47,8 @@ JNIEXPORT jintArray JNICALL Java_top_rootu_dddplayer_player_HevcKeyframeJni_deco
     // Rows of blocks are decoded side by side if the encoder allows it (x265 does)
     context->thread_type = FF_THREAD_SLICE;
     context->thread_count = threads;
+    // The headers of a broken file may ask for any size
+    context->max_pixels = 8192LL * 4320;
     // The blocks it smooths are smaller than a pixel of the preview
     context->skip_loop_filter = AVDISCARD_ALL;
     if (avcodec_open2(context, codec, NULL) < 0) goto end;

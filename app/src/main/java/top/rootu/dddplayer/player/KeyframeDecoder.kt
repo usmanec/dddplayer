@@ -33,8 +33,8 @@ class KeyframeDecoder {
     // Decoders of the current type that have not failed yet, software ones first
     private var candidates: List<MediaCodecInfo> = emptyList()
 
-    /** The own decoder of HEVC has not failed on this video. */
-    private var ownCanDecode = true
+    /** Of the own decoder of HEVC, in a row. */
+    private var ownFailures = 0
 
     /** Set at the first frame of a video that only a hardware decoder can handle. */
     @Volatile
@@ -50,7 +50,7 @@ class KeyframeDecoder {
         if (mime != type) {
             release()
             type = mime
-            ownCanDecode = true
+            ownFailures = 0
             val format = keyframe.format.buildUpon().setSampleMimeType(mime)
                 .setCodecs(keyframe.format.codecs.takeIf { mime == keyframe.format.sampleMimeType }).build()
             // Those that can do the profile go first. The size and the rate do not count:
@@ -59,10 +59,13 @@ class KeyframeDecoder {
             candidates = MediaCodecUtil.getDecoderInfos(mime, false, false)
                 .sortedWith(compareBy({ !it.isFormatSupported(anySize) }, { it.hardwareAccelerated }))
         }
-        if (mime == MimeTypes.VIDEO_H265 && ownCanDecode) {
+        if (mime == MimeTypes.VIDEO_H265 && ownFailures < MAX_OWN_FAILURES && HevcKeyframeJni.isAvailable) {
             isHardware = false
-            HevcKeyframeJni.picture(keyframe.format.initializationData, keyframe.data, maxWidth, maxHeight, isUrgent = allowHardware)?.let { return it }
-            ownCanDecode = false
+            val picture = HevcKeyframeJni.picture(keyframe.format.initializationData, keyframe.data, maxWidth, maxHeight, isUrgent = allowHardware)
+            ownFailures = if (picture == null) ownFailures + 1 else 0
+            if (picture != null) return picture
+            // One broken frame is no reason to go over to a hardware decoder
+            if (ownFailures < MAX_OWN_FAILURES) throw IllegalStateException("No picture")
         }
         while (true) {
             val info = candidates.firstOrNull() ?: throw IllegalStateException("No decoder for $mime")
@@ -238,6 +241,8 @@ class KeyframeDecoder {
     private companion object {
         const val TAG = "SeekPreview"
         const val WAIT_US = 5_000L
+        // Less than the loader allows in a row before it gives the video up
+        const val MAX_OWN_FAILURES = 2
         // Long enough for a new decoder on a slow box, but a stuck one is started again soon
         const val TIMEOUT_MS = 800L
         // It never gets stuck, but may have to share the processor: 4K takes 0.3 s at best

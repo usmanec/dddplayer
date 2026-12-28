@@ -99,7 +99,10 @@ class SeekPreviewLoader(private val onPreview: (SeekPreview) -> Unit) {
         set(value) {
             val isOver = field && !value
             field = value
-            if (isOver) decoding.execute(::decodeDownloaded)
+            if (!isOver) return
+            // Unlike with a hardware decoder, there is room for them again
+            if (!decoder.isHardware) synchronized(lock) { queueVideo?.hasDropped = false }
+            decoding.execute(::decodeDownloaded)
         }
     private val downloaded = LinkedHashMap<Int, Keyframe>()
     // From the player, of a video whose strip is not made yet: the duration is not known, or the next one is being loaded
