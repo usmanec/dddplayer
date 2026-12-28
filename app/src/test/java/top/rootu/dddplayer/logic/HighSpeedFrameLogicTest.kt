@@ -370,24 +370,24 @@ class HighSpeedFrameLogicTest {
     }
 
     @Test
-    fun `what a failed probe has proved is known at the next start`() {
+    fun `a video starts from the step that saved the one before`() {
         val memory = Memory()
+        // Обычное снижение не запоминается: старт оно не портило
+        Player(2f, 60f, memory).also { it.run(10); it.run(8, 10) }
+        assertEquals(0, memory.size)
         val first = Player(2f, 60f, memory)
         assertEquals(30f, first.run(2, 80))
-        first.run(29)
-        // Сам обвал на старте еще ничего не доказал
-        assertEquals(0, memory.size)
-        assertEquals(40f, first.run(1))
-        assertEquals(30f, first.run(1, 20))
         assertEquals(mapOf(120 to 2), memory.toMap())
 
         val next = Player(2f, 60f, memory)
         assertEquals(30f, next.run(1))
-        // Проба редкая; удалась - следующий раз начнется ступенью выше
-        assertEquals(30f, next.run(290))
-        assertEquals(40f, next.run(30))
-        assertEquals(1, memory[120])
+        // Выше - обычными пробами; дошли до верха - запас на старте не нужен
+        assertEquals(40f, next.run(35))
+        assertEquals(2, memory[120])
+        assertEquals(60f, next.run(60))
+        assertEquals(0, memory[120])
         // Другая скорость - другое видео
+        memory[120] = 2
         assertEquals(60f, Player(1.25f, 60f, memory).run(1))
     }
 

@@ -173,7 +173,7 @@ object HighSpeedFrameLogic {
         }
     }
 
-    /** Ступени, на которых устройство справлялось с такими видео, по числу кадров в секунду на экране без ограничения. */
+    /** Ступени, с которых начинать такие видео, по числу кадров в секунду на экране без ограничения. */
     interface LevelMemory {
         fun recall(fps: Int): Int
         fun remember(fps: Int, level: Int)
@@ -199,9 +199,9 @@ object HighSpeedFrameLogic {
      * [PROBE_OK_MS] - ступень остается.
      * После смены ступени - [SETTLE_MS] (после завала [COLLAPSE_MS]): декодер еще дорабатывает старую очередь, и без паузы ступени проскакивались бы.
      *
-     * Проваленная проба доказывает, что устройство такое видео не тянет: ступень запоминается ([memory]), и следующее такое
-     * видео начинается сразу с нее, без рывков первых секунд. Проба тогда редкая ([KNOWN_PROBE_MS]); удалась - запомненное
-     * исправляется.
+     * Ступень, на которую упали после завала, запоминается ([memory]): следующее такое видео начинается сразу с нее, без
+     * рывков первых секунд, а выше поднимается теми же пробами. На старте нужен запас: 4K60 на 2x шло и на ступени выше, но
+     * начатое с нее захлебывалось. Поднялись пробами до самого верха - запомненное забываем.
      */
     class DropDetector(private val memory: LevelMemory? = null) {
         private var speed = 1f
@@ -251,9 +251,11 @@ object HighSpeedFrameLogic {
             if (known <= level || !exists(known, fullFps)) return
             level = known
             onlyReferences = cap(level, fullFps) == null
-            probeDelayMs = KNOWN_PROBE_MS
-            nextProbeMs = nowMs + probeDelayMs
+            nextProbeMs = nowMs + probeDelay()
         }
+
+        /** С последней ступени потери видны сразу, пробуем реже. */
+        private fun probeDelay(): Long = if (onlyReferences) PROBE_MAX_MS else probeDelayMs
 
         /**
          * @param frameRate частота видео; 0 - неизвестна (на 1x тогда без ограничения)
@@ -286,9 +288,9 @@ object HighSpeedFrameLogic {
                 probing && drops >= DROPS && nowMs >= probeStartMs -> stepDown(1, nowMs, fullFps)
                 probing && nowMs - probeStartMs >= PROBE_OK_MS -> {
                     probeStartMs = -1
-                    memory?.remember(fullFps.roundToInt(), level)
+                    if (level == 0) memory?.remember(fullFps.roundToInt(), 0)
                     probeDelayMs = PROBE_MIN_MS
-                    nextProbeMs = if (level == 0) Long.MAX_VALUE else nowMs + probeDelayMs
+                    nextProbeMs = if (level == 0) Long.MAX_VALUE else nowMs + probeDelay()
                 }
                 !probing && level > 0 && nowMs >= maxOf(nextProbeMs, graceUntilMs) -> {
                     level--
@@ -305,16 +307,15 @@ object HighSpeedFrameLogic {
         }
 
         private fun stepDown(steps: Int, nowMs: Long, fullFps: Float) {
-            val hasProbeFailed = probeStartMs >= 0
-            if (hasProbeFailed) {
+            if (probeStartMs >= 0) {
+                // Проба не удалась
                 probeStartMs = -1
-                probeDelayMs = minOf(probeDelayMs * 2, maxOf(PROBE_MAX_MS, probeDelayMs))
+                probeDelayMs = minOf(probeDelayMs * 2, PROBE_MAX_MS)
             }
             repeat(steps) { if (exists(level + 1, fullFps)) level++ }
-            // С последней ступени потери видны сразу, пробуем реже
-            if (cap(level, fullFps) == null) probeDelayMs = maxOf(PROBE_MAX_MS, probeDelayMs)
-            if (hasProbeFailed) memory?.remember(fullFps.roundToInt(), level)
-            nextProbeMs = nowMs + probeDelayMs
+            if (steps > 1 && fullFps > 0f) memory?.remember(fullFps.roundToInt(), level)
+            onlyReferences = level > 0 && cap(level, fullFps) == null
+            nextProbeMs = nowMs + probeDelay()
             // Новая ступень оценивается с чистого окна после паузы
             windowStartMs = -1
             badWindows = 0
@@ -354,7 +355,6 @@ object HighSpeedFrameLogic {
             const val PROBE_MIN_MS = 30_000L
             const val PROBE_MAX_MS = 120_000L
             const val PROBE_OK_MS = 10_000L
-            const val KNOWN_PROBE_MS = 300_000L
         }
     }
 
