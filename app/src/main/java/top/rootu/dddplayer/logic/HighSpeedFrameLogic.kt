@@ -1,6 +1,7 @@
 package top.rootu.dddplayer.logic
 
 import java.nio.ByteBuffer
+import kotlin.math.abs
 
 /**
  * Плавное видео на ускорении: 60 к/с на 2x - это 120 декодированных кадров в секунду, слабые
@@ -16,17 +17,10 @@ object HighSpeedFrameLogic {
      */
     val CAP_LEVELS = floatArrayOf(60f, 45f, 30f, 24f)
 
-    /** Пропустить кадр на выходе: слишком близко к предыдущему показанному. 0.9 - запас на дрожание меток. */
-    fun shouldSkipOutput(speed: Float, maxFps: Float, lastShownPtsUs: Long?, ptsUs: Long): Boolean {
-        if (lastShownPtsUs == null) return false
-        val gapUs = ptsUs - lastShownPtsUs
-        return gapUs >= 0 && gapUs < 0.9f * 1_000_000 * speed / maxFps
-    }
-
     /**
      * Бюджет декодирования: доля кадров, которую успеваем декодировать, копится покадрово
      * (в порядке декодирования). Сверх бюджета выкидываются только неопорные кадры. Для AV1: там по сетке
-     * [isOnShowGrid] декодеру оставалось больше работы (4K на 2x: 30-37 к/с против 60).
+     * [ShowGrid] декодеру оставалось больше работы (4K на 2x: 30-37 к/с против 60).
      */
     class DecodeBudget {
         private var budget = 0f
@@ -48,23 +42,71 @@ object HighSpeedFrameLogic {
     }
 
     /**
-     * Кадр ближайший к ровной сетке показа ([maxFps] на экране): такие кадры декодируем, остальные неопорные
+     * Ровная сетка показа ([maxFps] на экране): на каждый шаг один кадр. Такие кадры декодируем, остальные неопорные
      * пропускаем. Для H.264 и HEVC: [DecodeBudget] выкидывал соседние с опорными кадры подряд, и показ шел
      * неровно (H.264 на 60: 40 к/с вместо 60, HEVC 4K на 45: 23 к/с).
-     * Частота кадров неизвестна - true (ничего не пропускаем).
+     * Отсчет от первого кадра после старта или перемотки. При показе через кадр сетка переезжает на
+     * опорные кадры: они декодируются всегда, и стоя мимо них она не дала бы декодеру никакой экономии.
      */
-    fun isOnShowGrid(ptsUs: Long, speed: Float, maxFps: Float, frameRate: Float): Boolean {
-        if (frameRate <= 0f) return true
-        val slotUs = (1_000_000 * speed / maxFps).toLong()
-        val frameUs = (1_000_000 / frameRate).toLong()
-        if (slotUs <= frameUs) return true
-        val phase = ptsUs.mod(slotUs) // Math.floorMod(long,long) есть только с API 24
-        return minOf(phase, slotUs - phase) * 2 < frameUs
+    class ShowGrid {
+        private var anchorUs: Long? = null
+        private var missedReferences = 0
+
+        fun reset() {
+            anchorUs = null
+            missedReferences = 0
+        }
+
+        /** Частота кадров неизвестна - true (ничего не пропускаем). */
+        fun contains(ptsUs: Long, speed: Float, maxFps: Float, frameRate: Float): Boolean {
+            val anchor = anchorUs ?: ptsUs.also { anchorUs = it }
+            if (frameRate <= 0f) return true
+            // Дробные: на округленном до микросекунды шаге сетка за четверть часа уползает на полкадра
+            val slotUs = 1_000_000.0 * speed / maxFps
+            val frameUs = 1_000_000.0 / frameRate
+            if (slotUs <= frameUs * 1.001) return true
+            // 0.625, а не полкадра: на 1.25x и 1.5x кадры стоят точно на половинах и четвертях, а метки MKV дрожат на 1 мс
+            return (ptsUs - anchor + 0.625 * frameUs).mod(slotUs) < frameUs
+        }
+
+        /**
+         * Опорный кадр на входе декодера. Одиночные промахи обычны (IBBP), три подряд - сетка стоит мимо.
+         * При шаге в 3 кадра и больше промахи подряд обычны на любой сетке, поэтому ее не трогаем.
+         */
+        fun onReference(ptsUs: Long, speed: Float, maxFps: Float, frameRate: Float) {
+            if (anchorUs == null) anchorUs = ptsUs
+            if (abs(frameRate * speed / maxFps - 2f) >= WHOLE_STEP) return
+            if (contains(ptsUs, speed, maxFps, frameRate)) {
+                missedReferences = 0
+            } else if (++missedReferences >= 3) {
+                anchorUs = ptsUs
+                missedReferences = 0
+            }
+        }
+
+        /**
+         * Пропустить кадр на выходе: слишком близко к предыдущему показанному. 0.9 - запас на дрожание меток.
+         * Когда шаг меньше двух кадров, кадры на сетке показываем и ближе: по одному расстоянию
+         * 60 к/с на 1.25x (75 на экране) превращались в 37 вместо 60. На больших шагах расстояние ровнее сетки.
+         */
+        fun shouldSkipOutput(speed: Float, maxFps: Float, frameRate: Float, lastShownPtsUs: Long?, ptsUs: Long): Boolean {
+            if (lastShownPtsUs == null) return false
+            val gapUs = ptsUs - lastShownPtsUs
+            if (gapUs < 0 || gapUs >= 0.9f * 1_000_000 * speed / maxFps) return false
+            return frameRate * speed / maxFps !in WHOLE_STEP..2f - WHOLE_STEP || !contains(ptsUs, speed, maxFps, frameRate)
+        }
+
+        private companion object {
+            /** На столько кадров шаг может отличаться от целого (59.94 вместо 60) */
+            const val WHOLE_STEP = 0.05f
+        }
     }
 
     /**
      * Ступень ограничения из [CAP_LEVELS]. На ускорении сразу 60: экран 60 Гц больше не покажет, а декодеру
-     * легче. Каждый раз, когда за окно [WINDOW_MS] выброшено [DROPS] кадров и больше, опускается на следующую.
+     * легче. На 1x и медленнее сначала без ограничения, ступень - вдвое реже, но не ниже [MIN_FPS]: показ через
+     * кадр ровный, а 45 из 60 дергались бы; фильмы 24-30 к/с не трогаем.
+     * Каждый раз, когда за окно [WINDOW_MS] выброшено [DROPS] кадров и больше, опускается на следующую.
      * С ограничением сбросов нет, поэтому обратно (до 60) поднимаемся пробой: через [PROBE_MIN_MS] на ступень
      * выше. Пошли сбросы - сразу назад, а следующая проба вдвое позже (до [PROBE_MAX_MS]); продержались
      * [PROBE_OK_MS] - ступень остается.
@@ -88,8 +130,11 @@ object HighSpeedFrameLogic {
             graceUntilMs = nowMs + GRACE_MS
         }
 
-        /** @return предел к/с на экране, 0 - без ограничения */
-        fun capFps(speed: Float, nowMs: Long, droppedTotal: Int): Float {
+        /**
+         * @param frameRate частота видео; 0 - неизвестна (на 1x тогда без ограничения)
+         * @return предел к/с на экране, 0 - без ограничения
+         */
+        fun capFps(speed: Float, nowMs: Long, droppedTotal: Int, frameRate: Float): Float {
             if (speed != this.speed) {
                 this.speed = speed
                 level = 0
@@ -98,8 +143,9 @@ object HighSpeedFrameLogic {
                 probeStartMs = -1
                 onPositionReset(nowMs)
             }
-            if (speed <= 1f) return 0f
-            if (nowMs < graceUntilMs) return currentCap()
+            // Ступень могла остаться от ролика 120 к/с: для 60 к/с она слишком низкая
+            while (speed <= 1f && level > 1 && frameRate > 0f && frameRate * speed / (1 shl level) < MIN_FPS) level--
+            if (nowMs < graceUntilMs) return cap(frameRate * speed)
             if (windowStartMs < 0 || nowMs - windowStartMs > WINDOW_MS) startWindow(nowMs, droppedTotal)
 
             if (droppedTotal - windowStartDrops >= DROPS) {
@@ -108,7 +154,7 @@ object HighSpeedFrameLogic {
                     probeStartMs = -1
                     probeDelayMs = minOf(probeDelayMs * 2, PROBE_MAX_MS)
                 }
-                if (level < CAP_LEVELS.size - 1) level++
+                if (canStepDown(frameRate * speed)) level++
                 nextProbeMs = nowMs + probeDelayMs
                 // Новая ступень оценивается с чистого окна после паузы
                 windowStartMs = -1
@@ -122,7 +168,7 @@ object HighSpeedFrameLogic {
                 probeStartMs = nowMs
                 startWindow(nowMs, droppedTotal)
             }
-            return currentCap()
+            return cap(frameRate * speed)
         }
 
         private fun startWindow(nowMs: Long, droppedTotal: Int) {
@@ -130,13 +176,22 @@ object HighSpeedFrameLogic {
             windowStartDrops = droppedTotal
         }
 
-        private fun currentCap(): Float = CAP_LEVELS[level]
+        private fun canStepDown(fullFps: Float): Boolean =
+            if (speed > 1f) level < CAP_LEVELS.size - 1 else fullFps / (2 shl level) >= MIN_FPS
+
+        private fun cap(fullFps: Float): Float {
+            if (speed > 1f) return CAP_LEVELS[level]
+            // Ступень могла остаться от другого видео: фильм 24-30 к/с после ролика 60 к/с не режем
+            val fps = fullFps / (1 shl level)
+            return if (level > 0 && fps >= MIN_FPS) fps else 0f
+        }
 
         private companion object {
             const val GRACE_MS = 5000L
             const val SETTLE_MS = 2000L
             const val WINDOW_MS = 2000L
             const val DROPS = 10
+            const val MIN_FPS = 20f
             const val PROBE_MIN_MS = 30_000L
             const val PROBE_MAX_MS = 120_000L
             const val PROBE_OK_MS = 10_000L
@@ -145,30 +200,32 @@ object HighSpeedFrameLogic {
 
     /**
      * Частота кадров по меткам входных буферов, когда контейнер ее не указал (MKV без DefaultDuration).
-     * Метки идут в порядке декодирования (B-кадры), поэтому считаем по размаху пачки из [BATCH] кадров.
+     * Метки идут в порядке декодирования (B-кадры): пачку из [BATCH] сортируем и берем средний промежуток без
+     * дыр на краях пачки. Близкое к обычной частоте округляем до нее: от дрожания оценки сбивалась бы сетка показа.
      */
     class FrameRateEstimator {
         var fps = 0f
             private set
         private var count = 0
-        private var minUs = Long.MAX_VALUE
-        private var maxUs = Long.MIN_VALUE
+        private val times = LongArray(BATCH)
 
         fun onInput(timeUs: Long) {
-            count++
-            minUs = minOf(minUs, timeUs)
-            maxUs = maxOf(maxUs, timeUs)
+            times[count++] = timeUs
             if (count < BATCH) return
-            val spanUs = maxUs - minUs
-            // Пачка с перемоткой внутри дает чушь - пропускаем
-            if (spanUs in 1..(BATCH * 100_000L)) fps = (count - 1) * 1_000_000f / spanUs
             count = 0
-            minUs = Long.MAX_VALUE
-            maxUs = Long.MIN_VALUE
+            times.sort()
+            val gaps = LongArray(BATCH - 1) { times[it + 1] - times[it] }.filter { it > 0 }.sorted()
+            if (gaps.isEmpty()) return
+            val usual = gaps.filter { it < gaps[gaps.size / 2] * 1.5 }
+            // Больше 0.1 с между кадрами - не видео, а чушь после перемотки
+            if (usual.average() > 100_000) return
+            val measured = (1_000_000 / usual.average()).toFloat()
+            fps = USUAL_FPS.firstOrNull { abs(it - measured) < it * 0.015f } ?: measured
         }
 
         private companion object {
             const val BATCH = 60
+            val USUAL_FPS = floatArrayOf(24f, 25f, 30f, 48f, 50f, 60f, 120f)
         }
     }
 

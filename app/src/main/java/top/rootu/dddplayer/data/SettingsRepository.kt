@@ -497,7 +497,7 @@ class SettingsRepository private constructor(context: Context) {
     private fun legacyDecoderPriority(default: Int): Int = prefs.getInt("decoder_priority", default)
 
     // AV1 по умолчанию HW+: аппаратный декодер устройства, программный dav1d - запасной (он тяжел для 4K)
-    /** Частота кадров на ускорении: [SPEED_FPS_AUTO], [SPEED_FPS_OFF] или фиксированный предел. */
+    /** Ограничение частоты кадров: [SPEED_FPS_AUTO], [SPEED_FPS_OFF] или фиксированный предел. */
     fun getSpeedFps(): Int = prefs.getInt("speed_fps", SPEED_FPS_AUTO)
     fun setSpeedFps(fps: Int) = prefs.edit { putInt("speed_fps", fps) }
 

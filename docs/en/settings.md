@@ -49,7 +49,7 @@ Room records older than 30 days are deleted when a playlist is loaded (`cleanupO
 | `seek_confirm` | false | Remote: ←/→ only choose the moment, OK goes there, Back cancels; without an answer the seek is dropped after 15 s |
 | `global_resize_mode`, `video_zoom_scale`, `remember_zoom` | 0 (FIT), 115, false | Scale |
 | `video_decoder_priority` | same as `decoder_priority` if it was changed, otherwise `EXTENSION_RENDERER_MODE_ON` (HW+) | Priority of the built-in AV1 (dav1d) over the device's decoders, "Video" section |
-| `speed_fps` | `SPEED_FPS_AUTO` (0) | "Frame rate when sped up", "Video" section: 0 "Auto", -1 "Off" or a 60/45/30/24 limit. A fixed limit applies at any speed, Auto only above 1x. The 60 limit does not change the picture on a 60 Hz screen but spares the decoder the frames that would be thrown away anyway. Auto: `HighSpeedFrameLogic.DropDetector` starts at 60, lowers the limit 45 → 30 → 24 when the player drops frames and probes back up (no higher than 60). Extra non-reference H.264, HEVC ("_N" pictures on the top temporal layer) and AV1 (`Av1SampleDependencyParser`) frames are not decoded |
+| `speed_fps` | `SPEED_FPS_AUTO` (0) | "Frame rate limit", "Video" section: 0 "Auto", -1 "Off" or a 60/45/30/24 limit. Applies at any speed. The 60 limit does not change the picture on a 60 Hz screen but spares the decoder the frames that would be thrown away anyway. Auto: `HighSpeedFrameLogic.DropDetector` above 1x starts at 60 and lowers the limit 45 → 30 → 24 when the player drops frames; at 1x and slower there is no limit at first, and on drops every other frame is shown (60 → 30, never below 20). Then it probes back up. Extra non-reference H.264, HEVC ("_N" pictures on the top temporal layer) and AV1 (`Av1SampleDependencyParser`) frames are not decoded |
 | `audio_decoder_priority` | same as `decoder_priority` if it was changed, otherwise `EXTENSION_RENDERER_MODE_PREFER` (SW) | Priority of the built-in FFmpeg over the device's decoders, "Audio" section |
 | `decoder_priority` | — | The former shared setting; only the default value for the two new ones |
 | `tunneling_enabled` | false | Tunneling |
@@ -103,7 +103,7 @@ several checkboxes (for example, the control panel buttons) — `ChoiceDialog.sh
 
 ## Player restart
 
-`getHardSettingsSignature()` includes the decoder priority, the frame rate when sped up, AV1 relief, the playback log, tunneling, DV→HEVC, downmix with the mixer
+`getHardSettingsSignature()` includes the decoder priority, the frame rate limit, AV1 relief, the playback log, tunneling, DV→HEVC, downmix with the mixer
 and the buffer. When the user returns from settings, `PlayerViewModel.checkSettingsAndRestart()` compares the
 signature with the previous one. If it changed, the player is recreated keeping the position, otherwise
 `applyLiveSettings()` is called (track languages, skip silence, volume).

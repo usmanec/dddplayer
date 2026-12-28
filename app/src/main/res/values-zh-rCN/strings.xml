@@ -227,8 +227,8 @@
     <string name="swipe_pull_exit">拉动退出</string>
     <string name="swipe_release_next">松开切换</string>
     <string name="swipe_release_exit">松开退出</string>
-    <string name="pref_speed_fps">加速播放时的帧率</string>
-    <string name="pref_speed_fps_desc">固定上限在任何速度下生效，自动仅在高于 1x 时生效。60 Hz 屏幕最多显示 60 帧，限制可让解码器跳过反正会被丢弃的帧。自动：从 60 开始，仅在设备开始丢帧时降低（45、30、24）。分辨率不变</string>
+    <string name="pref_speed_fps">帧率上限</string>
+    <string name="pref_speed_fps_desc">60 Hz 屏幕最多显示 60 帧，限制可让解码器跳过反正会被丢弃的帧。自动：仅在设备开始丢帧时降低，高于 1x 时从 60 降到 45、30、24，1x 时减半（60 降到 30）。分辨率不变</string>
     <string name="pref_pause_dim">暂停时调暗屏幕</string>
     <string name="pref_seek_step">快进步长</string>
     <string name="pref_seek_step_desc">一次 ←/→ 按键移动的距离；按住时步长增加</string>
