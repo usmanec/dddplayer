@@ -310,7 +310,7 @@ class HighSpeedFrameLogicTest {
         val fast = Player(1f, 120f)
         assertEquals(40f, fast.run(2, 80))
         fast.fps = 60f
-        assertEquals(30f, fast.run(1))
+        assertEquals(0f, fast.run(1))
     }
 
     @Test
@@ -365,8 +365,45 @@ class HighSpeedFrameLogicTest {
     }
 
     private class Memory : HashMap<Int, Int>(), HighSpeedFrameLogic.LevelMemory {
-        override fun recall(fps: Int): Int = get(fps) ?: 0
-        override fun remember(fps: Int, level: Int) { put(fps, level) }
+        val kinds = mutableSetOf<String>()
+        override fun recall(kind: String, fps: Int): Int { kinds += kind; return get(fps) ?: 0 }
+        override fun remember(kind: String, fps: Int, level: Int) { put(fps, level) }
+    }
+
+    @Test
+    fun `a pause proves nothing and the step does not outlive its video`() {
+        val memory = Memory()
+        memory[120] = 2
+        val player = Player(2f, 60f, memory)
+        assertEquals(30f, player.run(25))
+        // Пять минут паузы: кадр на экране рендерер все равно спрашивает
+        repeat(600) { player.now += 500; assertEquals(30f, player.detector.capFps(2f, player.now, player.dropped, 60f, "", false)) }
+        player.detector.onResumed(300_000)
+        assertEquals(30f, player.run(3))
+        assertEquals(40f, player.run(5))
+        assertEquals(2, memory[120])
+        // Другое видео без перемотки: своя ступень, а не прежняя
+        memory.clear()
+        assertEquals(60f, player.detector.capFps(2f, player.now, player.dropped, 60f, "другое"))
+        assertEquals(setOf("", "другое"), memory.kinds)
+    }
+
+    @Test
+    fun `a collapse in the middle does not make later starts worse and a deep step heals`() {
+        val memory = Memory()
+        memory[120] = 2
+        val player = Player(2f, 60f, memory)
+        player.run(25)
+        player.run(3, 80)
+        assertEquals(2, memory[120])
+        // Запомнено слишком низко: одна удачная проба поднимает
+        memory[120] = 4
+        val deep = Player(2f, 60f, memory)
+        assertTrue(deep.run(1) == 60f && deep.detector.onlyReferences)
+        assertEquals(24f, deep.run(131))
+        assertEquals(4, memory[120])
+        assertEquals(30f, deep.run(45))
+        assertEquals(3, memory[120])
     }
 
     @Test

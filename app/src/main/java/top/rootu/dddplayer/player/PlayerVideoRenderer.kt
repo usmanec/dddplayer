@@ -68,6 +68,7 @@ class PlayerVideoRenderer(
     }
 
     override fun onDisabled() {
+        stoppedMs = 0
         try {
             super.onDisabled()
         } catch (_: IllegalStateException) {
@@ -79,13 +80,17 @@ class PlayerVideoRenderer(
 
     private var videoFormat: Format? = null
     private val dropDetector = HighSpeedFrameLogic.DropDetector(object : HighSpeedFrameLogic.LevelMemory {
-        private fun kind(fps: Int) = codecInputFormat?.let { "${it.sampleMimeType} ${it.width}x${it.height} $fps" }
-        override fun recall(fps: Int): Int = kind(fps)?.let(settings::getFrameLevel) ?: 0
-        override fun remember(fps: Int, level: Int) { kind(fps)?.let { settings.setFrameLevel(it, level) } }
+        override fun recall(kind: String, fps: Int): Int = settings.getFrameLevel("$kind $fps")
+        override fun remember(kind: String, fps: Int, level: Int) = settings.setFrameLevel("$kind $fps", level)
     })
+
+    // Формат того, что сейчас в декодере: новый приходит раньше, чем доиграют кадры старого
+    private var kindFormat: Format? = null
+    private var kind: String? = null
+    private var stoppedMs = 0L
     private val showGrid = HighSpeedFrameLogic.ShowGrid()
     private val decodeBudget = HighSpeedFrameLogic.DecodeBudget()
-    private val frameRateEstimator = HighSpeedFrameLogic.FrameRateEstimator()
+    private var frameRateEstimator = HighSpeedFrameLogic.FrameRateEstimator()
     private var lastShownPtsUs: Long? = null
     private val catchUp = HighSpeedFrameLogic.CatchUp()
     private var hevcMaxTemporalId = 0
@@ -233,6 +238,7 @@ class PlayerVideoRenderer(
             (old.width != new.width || old.height != new.height || old.sampleMimeType != new.sampleMimeType || old.frameRate != new.frameRate)
         ) {
             dropDetector.reset(SystemClock.elapsedRealtime())
+            frameRateEstimator = HighSpeedFrameLogic.FrameRateEstimator()
             hevcMaxTemporalId = 0
         }
         return evaluation
@@ -250,12 +256,33 @@ class PlayerVideoRenderer(
     /** В MKV частота кадров часто не указана - тогда по меткам. */
     private fun frameRate(): Float = codecInputFormat?.frameRate?.takeIf { it > 0 && it < 1000 } ?: frameRateEstimator.fps
 
+    private fun kind(): String? {
+        val format = codecInputFormat
+        if (format !== kindFormat) {
+            kindFormat = format
+            kind = format?.let { "${it.sampleMimeType} ${it.width}x${it.height}" }
+        }
+        return kind
+    }
+
+    override fun onStarted() {
+        super.onStarted()
+        if (stoppedMs > 0) dropDetector.onResumed(SystemClock.elapsedRealtime() - stoppedMs)
+        stoppedMs = 0
+    }
+
+    override fun onStopped() {
+        stoppedMs = SystemClock.elapsedRealtime()
+        super.onStopped()
+    }
+
     private fun capFps(): Float = when {
         speedFps == SettingsRepository.SPEED_FPS_AUTO ->
             dropDetector.capFps(
                 playbackSpeed, SystemClock.elapsedRealtime(), decoderCounters.droppedBufferCount,
                 // На 1x режем, только если это облегчит декодер: иначе он все равно разбирает все кадры
-                if (playbackSpeed > 1f || hasNonReference) frameRate() else 0f
+                if (playbackSpeed > 1f || hasNonReference) frameRate() else 0f,
+                kind(), state == STATE_STARTED
             )
         speedFps > 0 -> speedFps.toFloat()
         else -> 0f

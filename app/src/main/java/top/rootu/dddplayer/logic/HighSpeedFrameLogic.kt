@@ -173,10 +173,10 @@ object HighSpeedFrameLogic {
         }
     }
 
-    /** Ступени, с которых начинать такие видео, по числу кадров в секунду на экране без ограничения. */
+    /** Ступени, с которых начинать такие видео: по виду видео и числу кадров в секунду на экране без ограничения. */
     interface LevelMemory {
-        fun recall(fps: Int): Int
-        fun remember(fps: Int, level: Int)
+        fun recall(kind: String, fps: Int): Int
+        fun remember(kind: String, fps: Int, level: Int)
     }
 
     /**
@@ -201,7 +201,8 @@ object HighSpeedFrameLogic {
      *
      * Ступень, на которую упали после завала, запоминается ([memory]): следующее такое видео начинается сразу с нее, без
      * рывков первых секунд, а выше поднимается теми же пробами. На старте нужен запас: 4K60 на 2x шло и на ступени выше, но
-     * начатое с нее захлебывалось. Поднялись пробами до самого верха - запомненное забываем.
+     * начатое с нее захлебывалось. Поэтому же держим запас в одну ступень: поднялись пробой - запомненное поднимаем следом.
+     * Завал посреди видео ([START_MS]) о старте ничего не говорит.
      */
     class DropDetector(private val memory: LevelMemory? = null) {
         private var speed = 1f
@@ -217,8 +218,10 @@ object HighSpeedFrameLogic {
         private var nextProbeMs = Long.MAX_VALUE
         private var probeStartMs = -1L
 
-        /** Ступень из [memory] для этого видео уже взята. */
-        private var isRecalled = false
+        /** Для какого видео ступень уже взята из [memory] и когда. */
+        private var kind: String? = null
+        private var kindFps = 0
+        private var recalledMs = 0L
 
         /** Декодировать только опорные кадры и показывать опоздавшие, предел частоты тогда 60. */
         var onlyReferences = false
@@ -241,13 +244,23 @@ object HighSpeedFrameLogic {
             nextProbeMs = Long.MAX_VALUE
             probeStartMs = -1
             settleUntilMs = -1
-            isRecalled = false
+            kind = null
             onPositionReset(nowMs)
         }
 
-        private fun recall(nowMs: Long, fullFps: Float) {
-            isRecalled = true
-            val known = memory?.recall(fullFps.roundToInt()) ?: 0
+        /** Воспроизведение стояло [pausedMs]: проба за это время ничего не доказала. */
+        fun onResumed(pausedMs: Long) {
+            if (nextProbeMs != Long.MAX_VALUE) nextProbeMs += pausedMs
+            if (probeStartMs >= 0) probeStartMs += pausedMs
+            recalledMs += pausedMs
+            windowStartMs = -1
+        }
+
+        private fun recall(nowMs: Long, fullFps: Float, kind: String) {
+            this.kind = kind
+            kindFps = fullFps.roundToInt()
+            recalledMs = nowMs
+            val known = memory?.recall(kind, kindFps) ?: 0
             if (known <= level || !exists(known, fullFps)) return
             level = known
             onlyReferences = cap(level, fullFps) == null
@@ -259,18 +272,26 @@ object HighSpeedFrameLogic {
 
         /**
          * @param frameRate частота видео; 0 - неизвестна (на 1x тогда без ограничения)
+         * @param kind формат и размер видео; null - еще неизвестны
+         * @param isPlaying на паузе ступень не меняется
          * @return предел к/с на экране, 0 - без ограничения
          */
-        fun capFps(speed: Float, nowMs: Long, droppedTotal: Int, frameRate: Float): Float {
+        fun capFps(
+            speed: Float, nowMs: Long, droppedTotal: Int, frameRate: Float, kind: String? = "", isPlaying: Boolean = true
+        ): Float {
             if (speed != this.speed) {
                 this.speed = speed
                 reset(nowMs)
             }
             val fullFps = frameRate * speed
-            if (!isRecalled && fullFps > 0f) recall(nowMs, fullFps)
+            // Оценка частоты по меткам немного дрожит, это не другое видео
+            if (kind != null && fullFps > 0f && (kind != this.kind || abs(fullFps - kindFps) > kindFps * 0.1f)) {
+                if (this.kind != null) reset(nowMs)
+                recall(nowMs, fullFps, kind)
+            }
             // Ступень могла остаться от прошлого видео, где кадров в секунду больше
             if (fullFps > 0f) while (level > 0 && !(cap(level, fullFps) != null || onlyReferences && exists(level, fullFps))) level--
-            update(nowMs, droppedTotal, fullFps)
+            if (isPlaying) update(nowMs, droppedTotal, fullFps)
             onlyReferences = level > 0 && cap(level, fullFps) == null && exists(level, fullFps)
             return if (onlyReferences) CAP_LEVELS[0] else cap(level, fullFps) ?: 0f
         }
@@ -288,7 +309,10 @@ object HighSpeedFrameLogic {
                 probing && drops >= DROPS && nowMs >= probeStartMs -> stepDown(1, nowMs, fullFps)
                 probing && nowMs - probeStartMs >= PROBE_OK_MS -> {
                     probeStartMs = -1
-                    if (level == 0) memory?.remember(fullFps.roundToInt(), 0)
+                    kind?.let {
+                        val start = if (level == 0) 0 else level + 1
+                        if ((memory?.recall(it, kindFps) ?: 0) > start) memory?.remember(it, kindFps, start)
+                    }
                     probeDelayMs = PROBE_MIN_MS
                     nextProbeMs = if (level == 0) Long.MAX_VALUE else nowMs + probeDelay()
                 }
@@ -313,7 +337,7 @@ object HighSpeedFrameLogic {
                 probeDelayMs = minOf(probeDelayMs * 2, PROBE_MAX_MS)
             }
             repeat(steps) { if (exists(level + 1, fullFps)) level++ }
-            if (steps > 1 && fullFps > 0f) memory?.remember(fullFps.roundToInt(), level)
+            if (steps > 1 && nowMs - recalledMs < START_MS) kind?.let { memory?.remember(it, kindFps, level) }
             onlyReferences = level > 0 && cap(level, fullFps) == null
             nextProbeMs = nowMs + probeDelay()
             // Новая ступень оценивается с чистого окна после паузы
@@ -355,6 +379,7 @@ object HighSpeedFrameLogic {
             const val PROBE_MIN_MS = 30_000L
             const val PROBE_MAX_MS = 120_000L
             const val PROBE_OK_MS = 10_000L
+            const val START_MS = 20_000L
         }
     }
 
