@@ -7,6 +7,9 @@ object SeekPreviewLogic {
     /** Frames on each side of the seek target. */
     const val SIDE_FRAMES = 3
 
+    /** The strip goes from edge to edge: this many cover half of a 16:9 screen beside the middle one. */
+    const val STRIP_SIDE_FRAMES = 5
+
     // Closer frames would often be the same keyframe
     private const val MIN_INTERVAL_MS = 5_000L
     /** How many frames may be kept in memory, 180 KB each: the user chooses. */
@@ -104,9 +107,9 @@ object SeekPreviewLogic {
         ((positionMs + intervalMs / 2) / intervalMs).toInt().coerceIn(0, lastFrame(durationMs, intervalMs))
 
     /** Frames of the strip, from [center] to the edges: in this order they are loaded. */
-    fun window(center: Int, last: Int, stride: Int = 1): List<Int> {
+    fun window(center: Int, last: Int, stride: Int = 1, side: Int = SIDE_FRAMES): List<Int> {
         val middle = (center + stride / 2) / stride * stride
-        return (-SIDE_FRAMES..SIDE_FRAMES).map { middle + it * stride }.filter { it in 0..last }.sortedBy { abs(it - center) }
+        return (-side..side).map { middle + it * stride }.filter { it in 0..last }.sortedBy { abs(it - center) }
     }
 
     /**

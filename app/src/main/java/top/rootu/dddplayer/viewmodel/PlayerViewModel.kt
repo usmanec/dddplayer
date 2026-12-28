@@ -1703,6 +1703,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             loadedOffsetUs = if (manifest is DashManifest) loadedOffsetUs(manifest) else 0L,
             // Frames of a file may be megabytes each: from the network only those nearby are taken in advance
             wholeVideo = manifest is HlsManifest || manifest is DashManifest || !isWeb,
+            sideFrames = if (repository.getPreviewStyle() == SettingsRepository.PREVIEW_STRIP) SeekPreviewLogic.STRIP_SIDE_FRAMES else SeekPreviewLogic.SIDE_FRAMES,
             maxFrames = repository.getPreviewFrames()
         ) {
             val createSource = { playerManager.createPreviewDataSource(media.mediaId) }

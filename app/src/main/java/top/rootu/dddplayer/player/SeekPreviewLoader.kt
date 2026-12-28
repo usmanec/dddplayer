@@ -49,6 +49,8 @@ class SeekPreviewLoader(private val onPreview: (SeekPreview) -> Unit) {
         val loadedOffsetUs: Long?,
         /** False if frames far from the playing position are too expensive to load in advance. */
         val wholeVideo: Boolean,
+        /** How many frames are seen on each side of the target. */
+        val sideFrames: Int,
         /** How many pictures may be kept, [SeekPreviewLogic.FRAME_LIMITS]. */
         val maxFrames: Int,
         /** Null if this video cannot give frames: the strip then shows only the times. */
@@ -73,7 +75,7 @@ class SeekPreviewLoader(private val onPreview: (SeekPreview) -> Unit) {
         isMoving = false
         pace = 0f
         publish()
-        shown?.let { load(videoFor(it), it, SeekPreviewLogic.window(it.center, it.last), isUrgent = true) }
+        shown?.let { load(videoFor(it), it, SeekPreviewLogic.window(it.center, it.last, side = it.sideFrames), isUrgent = true) }
         decoding.execute(::decodeDownloaded)
     }
 
@@ -129,7 +131,7 @@ class SeekPreviewLoader(private val onPreview: (SeekPreview) -> Unit) {
         lastPositionMs = request.positionMs
         val stride = SeekPreviewLogic.stride(SeekPreviewLogic.zoom(pace))
         publish()
-        val window = SeekPreviewLogic.window(request.center, request.last, stride)
+        val window = SeekPreviewLogic.window(request.center, request.last, stride, request.sideFrames)
         load(video, request, if (isMoving) window.take(MOVING_FRAMES) else window, isUrgent = true, stride)
         decoding.execute(::decodeDownloaded)
         mainHandler.removeCallbacks(loadNeighbours)
@@ -251,7 +253,7 @@ class SeekPreviewLoader(private val onPreview: (SeekPreview) -> Unit) {
         synchronized(lock) {
             queueVideo = video
             center = request.center
-            reach = SeekPreviewLogic.SIDE_FRAMES * stride
+            reach = request.sideFrames * stride
             urgent = isUrgent
             queue = if (isAllowed) numbers.filter { video.needs(it) } else emptyList()
             val wanted = minOf(if (isUrgent && !isGentle) DOWNLOADS else 1, queue.size)

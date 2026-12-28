@@ -21,7 +21,7 @@ import kotlin.math.pow
 
 /**
  * Frames around the seek target, in one of three looks ([style]): a single frame, a frame with two small neighbours, both of
- * them still, or a film strip. The strip slides to a new target and zooms out while the user is seeking fast;
+ * them still, or a film strip across the screen. The strip slides to a new target and zooms out while the user is seeking fast;
  * its middle frame is bigger, frames fade in when they are loaded, where there is no frame only a small time is shown.
  * Drawn at the bottom of the view.
  */
@@ -179,10 +179,6 @@ class SeekPreviewStrip @JvmOverloads constructor(
         val stripHeight = THIN_HEIGHT_DP * density + (fullHeight - THIN_HEIGHT_DP * density) * opening
         val centerY = height - gap - stripHeight / 2
 
-        // Only as wide as the frames that are loaded for it: those that slide farther go under the edge
-        val halfStrip = centerWidth / 2 + SeekPreviewLogic.SIDE_FRAMES * (sideWidth + gap) + OUTLINE_DP * density
-        canvas.save()
-        canvas.clipRect(width / 2f - halfStrip, 0f, width / 2f + halfStrip, height.toFloat())
         // From the edges to the middle: the big tile lies on top
         for (index in (first..last).sortedByDescending { abs(it * stride - position) }) {
             val number = index * stride
@@ -197,7 +193,6 @@ class SeekPreviewStrip @JvmOverloads constructor(
             tile.set(x - halfWidth, centerY - tileWidth / aspect / 2, x + halfWidth, centerY + tileWidth / aspect / 2)
             if (drawTile(canvas, preview, number, tileWidth, now)) animating = true
         }
-        canvas.restore()
         canvas.drawText("$time  $details", width / 2f, centerY - stripHeight / 2 - gap - textPaint.descent() - 2 * density, textPaint)
         if (animating) postInvalidateOnAnimation()
     }
@@ -288,7 +283,7 @@ class SeekPreviewStrip @JvmOverloads constructor(
         const val WIDEST_USUAL = 16f / 9
         const val THIN_HEIGHT_DP = 16
         // Tiles on each side that may be on the screen, also while it slides
-        const val DRAWN_SIDE = 5
+        const val DRAWN_SIDE = SeekPreviewLogic.STRIP_SIDE_FRAMES + 1
         const val SLIDE_MS = 170f
         const val ZOOM_MS = 400f
         const val OPEN_MS = 250f
