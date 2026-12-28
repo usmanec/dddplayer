@@ -43,7 +43,7 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
         }
         viewModelScope.launch {
             val currentVersion = BuildConfig.VERSION_NAME
-            var hasUpdate = false
+            var known: UpdateInfo? = null
 
             // 1. Проверяем сохраненный кэш
             val savedJson = repository.getLastUpdateInfo()
@@ -53,25 +53,21 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
                     updateManager.isNewer(savedInfo.version, currentVersion)
                 ) {
                     _updateInfo.postValue(savedInfo)
-                    hasUpdate = true
+                    known = savedInfo
                 } else {
                     updateManager.deleteUpdateFile()
                     repository.saveUpdateInfo(null)
                 }
             }
 
-            if (!hasUpdate) {
+            if (known == null) {
                 _updateInfo.postValue(null)
             }
 
-            // 2. Проверяем сеть, если прошло достаточно времени (3 часа)
-            val lastCheck = repository.getLastUpdateTime()
-            if (System.currentTimeMillis() - lastCheck < 10800000) {
-                return@launch
-            }
-
+            // 2. Проверяем сеть при каждом открытии
             try {
-                val info = updateManager.checkForUpdates(currentVersion)
+                val info = updateManager.checkForUpdates(currentVersion, known)
+                if (info != null && info == known) return@launch // уже показано
                 if (info != null) {
                     _updateInfo.postValue(info)
                     repository.saveUpdateInfo(updateManager.toJson(info))
@@ -79,7 +75,6 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
                     repository.saveUpdateInfo(null)
                     _updateInfo.postValue(null)
                 }
-                repository.setLastUpdateTime(System.currentTimeMillis())
             } catch (_: Exception) {
                 // Тихая ошибка при автопроверке
             }
@@ -105,8 +100,6 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
                     _updateInfo.postValue(null)
                     _toastMessage.postValue(getString(R.string.update_latest))
                 }
-                repository.setLastUpdateTime(System.currentTimeMillis())
-
             } catch (_: Exception) {
                 _toastMessage.postValue(getString(R.string.update_error))
             } finally {

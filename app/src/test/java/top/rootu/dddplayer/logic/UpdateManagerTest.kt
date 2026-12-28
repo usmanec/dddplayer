@@ -43,6 +43,14 @@ class UpdateManagerTest {
     }
 
     @Test
+    fun `the latest tag is read from where the release page leads`() {
+        assertEquals("v1.16.0", updateManager.tagOf("https://github.com/EdemBey/dddplayer/releases/tag/v1.16.0"))
+        assertEquals("a b", updateManager.tagOf("https://github.com/EdemBey/dddplayer/releases/tag/a%20b"))
+        assertEquals(null, updateManager.tagOf("https://github.com/EdemBey/dddplayer/releases"))
+        assertEquals(null, updateManager.tagOf(null))
+    }
+
+    @Test
     fun `isOwnRelease filters foreign repos`() {
         assertTrue(
             updateManager.isOwnRelease(

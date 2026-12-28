@@ -1125,16 +1125,8 @@ class SettingsRepository private constructor(context: Context) {
     fun getGlobalBoolean(key: String, def: Boolean) = prefs.getBoolean(key, def)
     fun putGlobalBoolean(key: String, value: Boolean) = prefs.edit { putBoolean(key, value) }
 
-    fun getLastUpdateTime(): Long = prefs.getLong("last_update_check", 0)
-    fun setLastUpdateTime(time: Long) = prefs.edit { putLong("last_update_check", time) }
-
     fun getLastUpdateInfo(): String? = prefs.getString("last_update_info_json", null)
-    fun saveUpdateInfo(json: String?) {
-        prefs.edit {
-            putString("last_update_info_json", json)
-            putLong("last_update_check", System.currentTimeMillis())
-        }
-    }
+    fun saveUpdateInfo(json: String?) = prefs.edit { putString("last_update_info_json", json) }
 
     // Автоопределение стереопары для видео без сохраненных настроек (false - "Не обрабатывать")
     fun isStereoAutoDetectEnabled(): Boolean = prefs.getBoolean("stereo_auto_detect", true)
