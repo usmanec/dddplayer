@@ -136,6 +136,9 @@ object HighSpeedFrameLogic {
      * дальше идет ровно. Если за окно выброшено [COLLAPSE_DROPS] и больше, декодер не тянет совсем (4K60 на 2x):
      * опускаемся сразу на две ступени, не дожидаясь. Сбросы при этом должны идти хотя бы [COLLAPSE_MS]: после одной
      * заминки Media3 перескакивает на ключевой кадр и записывает в сбросы сразу всё до него.
+     * Последняя ступень, [onlyReferences]: декодируются одни опорные кадры и показываются даже с опозданием.
+     * Когда декодер медленнее и их (H.264 4K60 на 2x: 50 в секунду, S905X4 успевает около 40), плеер иначе выбрасывал
+     * каждый опоздавший, и на экран попадало 7-9 к/с.
      * С ограничением сбросов нет, поэтому обратно поднимаемся пробой: через [PROBE_MIN_MS] на ступень
      * выше. Пошли сбросы - сразу назад, а следующая проба вдвое позже (до [PROBE_MAX_MS]); продержались
      * [PROBE_OK_MS] - ступень остается.
@@ -154,6 +157,10 @@ object HighSpeedFrameLogic {
         private var probeDelayMs = PROBE_MIN_MS
         private var nextProbeMs = Long.MAX_VALUE
         private var probeStartMs = -1L
+
+        /** Декодировать только опорные кадры и показывать опоздавшие, предел частоты тогда 60. */
+        var onlyReferences = false
+            private set
 
         /** Старт или перемотка: ступень сохраняется, сбросы снова не считаются [GRACE_MS]. */
         fun onPositionReset(nowMs: Long) {
@@ -180,9 +187,10 @@ object HighSpeedFrameLogic {
             }
             val fullFps = frameRate * speed
             // Ступень могла остаться от прошлого видео, где кадров в секунду больше
-            if (fullFps > 0f) while (level > 0 && cap(level, fullFps) == null) level--
+            if (fullFps > 0f) while (level > 0 && !(cap(level, fullFps) != null || onlyReferences && exists(level, fullFps))) level--
             update(nowMs, droppedTotal, fullFps)
-            return cap(level, fullFps) ?: 0f
+            onlyReferences = level > 0 && cap(level, fullFps) == null && exists(level, fullFps)
+            return if (onlyReferences) CAP_LEVELS[0] else cap(level, fullFps) ?: 0f
         }
 
         private fun update(nowMs: Long, droppedTotal: Int, fullFps: Float) {
@@ -221,7 +229,9 @@ object HighSpeedFrameLogic {
                 probeStartMs = -1
                 probeDelayMs = minOf(probeDelayMs * 2, PROBE_MAX_MS)
             }
-            repeat(steps) { if (cap(level + 1, fullFps) != null) level++ }
+            repeat(steps) { if (exists(level + 1, fullFps)) level++ }
+            // С последней ступени потери видны сразу, пробуем реже
+            if (cap(level, fullFps) == null) probeDelayMs = PROBE_MAX_MS
             nextProbeMs = nowMs + probeDelayMs
             // Новая ступень оценивается с чистого окна после паузы
             windowStartMs = -1
@@ -235,6 +245,10 @@ object HighSpeedFrameLogic {
             lastDropped = droppedTotal
             firstDropMs = -1
         }
+
+        /** Ступень с пределом или следующая за последней такой - одни опорные. Фильмам 24-30 к/с на 1x она не положена. */
+        private fun exists(level: Int, fullFps: Float): Boolean =
+            cap(level, fullFps) != null || level > 1 && cap(level - 1, fullFps) != null
 
         /** @param fullFps кадров в секунду на экране без ограничения. @return null - такой ступени нет */
         private fun cap(level: Int, fullFps: Float): Float? {

@@ -221,20 +221,22 @@ class HighSpeedFrameLogicTest {
             val player = Player(speed, fps)
             val caps = mutableListOf(player.run(9))
             repeat(60) { caps += player.run(1, 10) }
-            return caps.distinct()
+            assertEquals(caps.last() == 60f, player.detector.onlyReferences)
+            return caps.filterIndexed { i, cap -> i == 0 || cap != caps[i - 1] }
         }
-        assertEquals(listOf(60f, 40f, 30f, 24f), levels(2f, 60f))
-        assertEquals(listOf(60f, 45f, 30f, 22.5f), levels(1.5f, 60f))
-        assertEquals(listOf(60f, 37.5f, 25f), levels(1.25f, 60f))
-        assertEquals(listOf(60f, 50f, 100 / 3f, 25f), levels(2f, 50f))
-        assertEquals(listOf(60f, 24f), levels(2f, 24f))
-        assertEquals(listOf(0f, 30f), levels(1f, 60f))
-        assertEquals(listOf(0f, 25f), levels(1f, 50f))
+        // Последние 60 - одни опорные кадры
+        assertEquals(listOf(60f, 40f, 30f, 24f, 60f), levels(2f, 60f))
+        assertEquals(listOf(60f, 45f, 30f, 22.5f, 60f), levels(1.5f, 60f))
+        assertEquals(listOf(60f, 37.5f, 25f, 60f), levels(1.25f, 60f))
+        assertEquals(listOf(60f, 50f, 100 / 3f, 25f, 60f), levels(2f, 50f))
+        assertEquals(listOf(60f, 24f, 60f), levels(2f, 24f))
+        assertEquals(listOf(0f, 30f, 60f), levels(1f, 60f))
+        assertEquals(listOf(0f, 25f, 60f), levels(1f, 50f))
         // Фильмы на 1x не трогаем
         assertEquals(listOf(0f), levels(1f, 30f))
         assertEquals(listOf(0f), levels(1f, 24f))
         // Частота неизвестна
-        assertEquals(listOf(60f, 45f, 30f, 24f), levels(2f, 0f))
+        assertEquals(listOf(60f, 45f, 30f, 24f, 60f), levels(2f, 0f))
         assertEquals(listOf(0f), levels(1f, 0f))
     }
 

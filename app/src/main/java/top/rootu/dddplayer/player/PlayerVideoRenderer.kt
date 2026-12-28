@@ -118,7 +118,9 @@ class PlayerVideoRenderer(
     private fun shouldSkipFrame(
         buffer: DecoderInputBuffer, format: Format, data: ByteBuffer, hevcHeader: Int, capFps: Float, frameRate: Float
     ): Boolean =
-        if (format.sampleMimeType != MimeTypes.VIDEO_AV1) {
+        if (dropDetector.onlyReferences) {
+            !buffer.isKeyFrame && isNonReference(format, data, hevcHeader)
+        } else if (format.sampleMimeType != MimeTypes.VIDEO_AV1) {
             val droppable = !buffer.isKeyFrame && isNonReference(format, data, hevcHeader)
             if (!droppable) showGrid.onReference(buffer.timeUs, playbackSpeed, capFps, frameRate)
             droppable && !showGrid.contains(buffer.timeUs, playbackSpeed, capFps, frameRate)
@@ -189,6 +191,10 @@ class PlayerVideoRenderer(
         }
         return processed
     }
+
+    // Декодер не успевает и опорные кадры: лучше показать с опозданием. Отстав на полсекунды, Media3 перескочит на ключевой
+    override fun shouldDropOutputBuffer(earlyUs: Long, elapsedRealtimeUs: Long, isLastBuffer: Boolean): Boolean =
+        !dropDetector.onlyReferences && super.shouldDropOutputBuffer(earlyUs, elapsedRealtimeUs, isLastBuffer)
 
     override fun onPositionReset(positionUs: Long, joining: Boolean, sampleStreamWasReset: Boolean) {
         super.onPositionReset(positionUs, joining, sampleStreamWasReset)
