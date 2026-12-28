@@ -60,9 +60,10 @@ class SpeedGovernor {
         val nearFailed = factor > failed - NEAR
         val next = when {
             active && late > LATE_MS && !catchingUp -> {
-                if (!slowing) failed = factor
+                // Глубже MAX_DROP за раз - только если и там не догоняет: иначе скорость заметно качается
+                if (!slowing || factor <= failed - MAX_DROP) failed = factor
                 slowing = true
-                maxOf(factor - if (late > VERY_LATE_MS) 2 * DOWN else DOWN, 1f / requested)
+                maxOf(factor - if (late > VERY_LATE_MS) 2 * DOWN else DOWN, failed - MAX_DROP, 1f / requested)
             }
             factor < 1f && calmSinceMs >= 0 && nowMs - calmSinceMs >= (if (nearFailed) CALM_MS else FAST_CALM_MS) -> {
                 calmSinceMs = nowMs
@@ -81,8 +82,9 @@ class SpeedGovernor {
         const val LATE_MS = 60L
         const val VERY_LATE_MS = 150L
         const val CALM_LATE_MS = 20L
-        const val CALM_MS = 3000L
+        const val CALM_MS = 6000L
         const val DOWN = 0.06f
+        const val MAX_DROP = 0.24f
         const val UP = 0.03f
         const val CATCH_UP_MS = 30L
         const val NEAR = 0.12f

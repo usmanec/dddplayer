@@ -28,12 +28,12 @@ class SpeedGovernorTest {
     fun `slows down until video keeps up with sound`() {
         // H.264 4K60 на S905X4: 50 опорных в секунду на 2x, успевает 41
         val box = Box(2f, 25f, 41f)
-        val late = box.run(60)
+        val late = box.run(90)
         assertTrue("отставание $late", late.all { it < 300f })
         assertTrue("скорость ${box.speed}", box.speed in 1.4f..1.75f)
         // Сцена легче - обратно к выбранной
         box.needed = 15f
-        box.run(60)
+        box.run(90)
         assertEquals(2f, box.speed, 0f)
         assertFalse(box.governor.isHolding)
     }
