@@ -212,6 +212,7 @@ ParsingDataSource → PrefetchingDataSource → DefaultDataSource (file/content/
 `https://github.com/EdemBey/dddplayer/releases/latest`: это тег последнего релиза. Только если он новее, читает
 `https://api.github.com/repos/EdemBey/dddplayer/releases` (60 запросов в час на IP-адрес),
 скачивает APK и запускает установку (`REQUEST_INSTALL_PACKAGES`, `FileProvider`).
+О новой версии плеер говорит один раз: найденной раньше — сразу при открытии, найденной сейчас — когда видна панель управления, не поверх фильма.
 
 
 ## Главы

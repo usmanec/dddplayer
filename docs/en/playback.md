@@ -152,6 +152,7 @@ Each time the player or its settings open, `UpdateManager` asks `https://github.
 where it leads: the tag of the latest release. Only for a newer one it reads
 `https://api.github.com/repos/EdemBey/dddplayer/releases` (60 requests an hour per IP address),
 downloads the APK and starts the installation (`REQUEST_INSTALL_PACKAGES`, `FileProvider`).
+The player tells about a new version once: one found earlier as soon as it opens, one found now when the control panel is shown, not over the film.
 
 
 ## Chapters
