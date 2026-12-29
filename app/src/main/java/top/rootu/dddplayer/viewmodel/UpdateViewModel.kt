@@ -22,6 +22,9 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
     private val _updateInfo = MutableLiveData<UpdateInfo?>()
     val updateInfo: LiveData<UpdateInfo?> = _updateInfo
 
+    /** The first value of [updateInfo] is still to come: what was found at an earlier opening. A recreated view must not take a later one for it. */
+    var isFirstInfoPending = true
+
     private val _downloadProgress = MutableLiveData<Int>()
     val downloadProgress: LiveData<Int> = _downloadProgress
 
@@ -43,7 +46,7 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
         }
         viewModelScope.launch {
             val currentVersion = BuildConfig.VERSION_NAME
-            var hasUpdate = false
+            var known: UpdateInfo? = null
 
             // 1. Проверяем сохраненный кэш
             val savedJson = repository.getLastUpdateInfo()
@@ -53,25 +56,21 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
                     updateManager.isNewer(savedInfo.version, currentVersion)
                 ) {
                     _updateInfo.postValue(savedInfo)
-                    hasUpdate = true
+                    known = savedInfo
                 } else {
                     updateManager.deleteUpdateFile()
                     repository.saveUpdateInfo(null)
                 }
             }
 
-            if (!hasUpdate) {
+            if (known == null) {
                 _updateInfo.postValue(null)
             }
 
-            // 2. Проверяем сеть, если прошло достаточно времени (3 часа)
-            val lastCheck = repository.getLastUpdateTime()
-            if (System.currentTimeMillis() - lastCheck < 10800000) {
-                return@launch
-            }
-
+            // 2. Проверяем сеть при каждом открытии
             try {
-                val info = updateManager.checkForUpdates(currentVersion)
+                val info = updateManager.checkForUpdates(currentVersion, known)
+                if (info != null && info == known) return@launch // уже показано
                 if (info != null) {
                     _updateInfo.postValue(info)
                     repository.saveUpdateInfo(updateManager.toJson(info))
@@ -79,7 +78,6 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
                     repository.saveUpdateInfo(null)
                     _updateInfo.postValue(null)
                 }
-                repository.setLastUpdateTime(System.currentTimeMillis())
             } catch (_: Exception) {
                 // Тихая ошибка при автопроверке
             }
@@ -98,6 +96,7 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
                 if (info != null) {
                     _updateInfo.postValue(info)
                     repository.saveUpdateInfo(updateManager.toJson(info))
+                    repository.tellUpdateOnce(info.version) // told now: the player does not repeat it when it opens
                     _toastMessage.postValue(getString(R.string.update_found, info.version))
                 } else {
                     updateManager.deleteUpdateFile()
@@ -105,8 +104,6 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
                     _updateInfo.postValue(null)
                     _toastMessage.postValue(getString(R.string.update_latest))
                 }
-                repository.setLastUpdateTime(System.currentTimeMillis())
-
             } catch (_: Exception) {
                 _toastMessage.postValue(getString(R.string.update_error))
             } finally {

@@ -1690,6 +1690,11 @@ class PlayerFragment : Fragment(), OnSurfaceReadyListener {
 
         // UpdateViewModel Observers
         updateViewModel.updateInfo.observe(viewLifecycleOwner) { info ->
+            // What is found now would pop up over the video: it is told at the next opening
+            if (updateViewModel.isFirstInfoPending && info != null && SettingsRepository.getInstance(requireContext()).tellUpdateOnce(info.version)) {
+                Toast.makeText(requireContext().applicationContext, getString(R.string.update_found, info.version), Toast.LENGTH_LONG).show()
+            }
+            updateViewModel.isFirstInfoPending = false
             availableUpdateVersion = info?.version
             updateBufferDisplay(viewModel.bufferedPercentage.value ?: 0)
         }

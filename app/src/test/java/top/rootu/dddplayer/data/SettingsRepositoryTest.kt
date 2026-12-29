@@ -578,4 +578,14 @@ class SettingsRepositoryTest {
         repo.setTorBoxApiKey("")
         assertFalse(repo.hasTorBoxApiKey())
     }
+
+    @Test
+    fun `each new version is told once, a settings reset does not repeat it`() {
+        val repo = repo()
+        assertTrue(repo.tellUpdateOnce("v1.17.0"))
+        assertFalse(repo.tellUpdateOnce("v1.17.0"))
+        repo.resetAllSettings()
+        assertFalse(repo.tellUpdateOnce("v1.17.0"))
+        assertTrue(repo.tellUpdateOnce("v1.18.0"))
+    }
 }

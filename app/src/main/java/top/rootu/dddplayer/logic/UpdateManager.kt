@@ -34,8 +34,14 @@ class UpdateManager(private val context: Context) {
      * Возвращает информацию о более новом релизе или null, если обновлений нет.
      * Сетевые ошибки и ошибки разбора пробрасываются, чтобы вызывающий код
      * мог отличить "нет обновлений" от "не удалось проверить".
+     * API спрашиваем, только когда вышла версия новее и это не [known]: у него 60 запросов в час на IP-адрес,
+     * а за одним адресом провайдера или VPN сидит много людей.
      */
-    suspend fun checkForUpdates(currentVersionName: String?): UpdateInfo? = withContext(Dispatchers.IO) {
+    suspend fun checkForUpdates(currentVersionName: String?, known: UpdateInfo? = null): UpdateInfo? = withContext(Dispatchers.IO) {
+        val latestTag = latestTag() ?: return@withContext null
+        if (currentVersionName != null && !isNewer(latestTag, currentVersionName)) return@withContext null
+        if (known?.version == latestTag) return@withContext known
+
         val request = Request.Builder().url(repoUrl).build()
         val json = client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
@@ -63,6 +69,18 @@ class UpdateManager(private val context: Context) {
             size = apkAsset.getLong("size")
         )
     }
+
+    /** Тег последнего релиза: страница releases/latest перенаправляет на него, API не тратится. null - релизов нет. */
+    private fun latestTag(): String? {
+        val request = Request.Builder().url("https://github.com/$REPO/releases/latest").head().build()
+        return client.newBuilder().followRedirects(false).build().newCall(request).execute().use { response ->
+            if (!response.isRedirect) throw IOException("HTTP ${response.code}")
+            tagOf(response.header("Location"))
+        }
+    }
+
+    fun tagOf(location: String?): String? =
+        location?.substringAfter("/releases/tag/", "")?.ifEmpty { null }?.let { Uri.decode(it) }
 
     // Внутри приложения: на общую память до Android 11 могли писать другие. Установщик Android 6 content:// не
     // понимает и файл отсюда не прочтет, ему - прежнее место
