@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Сборка libffmpegJNI.so (FFmpeg-декодеры звука + JNI из ffmpeg/jni) под все ABI и замена .so в
+# Сборка libffmpegJNI.so (FFmpeg-декодеры звука и MPEG-4 + JNI из ffmpeg/jni) под все ABI и замена .so в
 # app/libs/lib-decoder-ffmpeg-release.aar. Java-классы AAR (Media3 1.9.0) не трогаются: сигнатуры JNI те же.
 # Опции FFmpeg - как в build_ffmpeg.sh из androidx/media, набор декодеров - как в app/libs/README.md.
 # Нужно: Android NDK, cmake, ninja, make, nasm не нужен (x86 без asm), git, zip/unzip.
@@ -10,13 +10,13 @@ NDK="${1:?usage: build_ffmpeg.sh <ndk path>}"
 FFMPEG_BRANCH="${FFMPEG_BRANCH:-release/6.0}"
 API=21
 ABIS=(arm64-v8a armeabi-v7a x86_64 x86)
-ENABLED_DECODERS=(vorbis opus flac alac pcm_mulaw pcm_alaw mp3 amrnb amrwb aac ac3 eac3 dca mlp truehd)
+ENABLED_DECODERS=(vorbis opus flac alac pcm_mulaw pcm_alaw mp3 amrnb amrwb aac ac3 eac3 dca mlp truehd mpeg4)
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(dirname "$HERE")"
 BUILD="$HERE/build"
 AAR="$ROOT/app/libs/lib-decoder-ffmpeg-release.aar"
-TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/$(uname -s | tr A-Z a-z)-x86_64/bin"
 [ -d "$TOOLCHAIN" ] || { echo "NDK toolchain not found: $TOOLCHAIN" >&2; exit 1; }
 JOBS="$(nproc 2>/dev/null || echo 4)"
 
@@ -52,7 +52,7 @@ for ABI in "${ABIS[@]}"; do
     --disable-avfilter --disable-symver --enable-swresample \
     --extra-ldexeflags=-pie --disable-v4l2-m2m --disable-vulkan \
     "${DECODER_OPTIONS[@]}" \
-    "${EXTRA[@]}"
+    ${EXTRA[@]+"${EXTRA[@]}"}
    make -j"$JOBS"
    make install-libs install-headers)
 

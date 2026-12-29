@@ -47,7 +47,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add app/libs/lib-decoder-ffmpeg-release.aar
-          git commit -m "build(audio): rebuild libffmpegJNI with Android channel order" || exit 0
+          git commit -m "build(ffmpeg): rebuild libffmpegJNI" || exit 0
           # Ветка могла уйти вперед (параллельная сборка другого декодера)
           git pull --rebase
           git push

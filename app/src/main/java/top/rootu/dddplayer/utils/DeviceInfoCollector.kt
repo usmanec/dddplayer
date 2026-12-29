@@ -19,6 +19,7 @@ import androidx.media3.exoplayer.audio.AudioCapabilities
 import top.rootu.dddplayer.BuildConfig
 import top.rootu.dddplayer.R
 import top.rootu.dddplayer.logic.DeviceInfoLogic
+import top.rootu.dddplayer.player.Mpeg4VideoRenderer
 
 /**
  * Сбор данных для экрана диагностики: устройство, экран и HDR, аудиовыходы и проброс, декодеры.
@@ -193,6 +194,7 @@ object DeviceInfoCollector {
             if (mime == MimeTypes.VIDEO_AV1 && runCatching { Dav1dLibrary.isAvailable() }.getOrDefault(false)) {
                 items += "dav1d (${activity.getString(R.string.diag_builtin)}, SW)"
             }
+            if (Mpeg4VideoRenderer.supports(mime)) items += "FFmpeg (${activity.getString(R.string.diag_builtin)}, SW)"
             "$label: " + items.joinToString("; ").ifEmpty { activity.getString(R.string.diag_none) }
         }
 

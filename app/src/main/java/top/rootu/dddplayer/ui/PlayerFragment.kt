@@ -387,14 +387,19 @@ class PlayerFragment : Fragment(), OnSurfaceReadyListener {
     }
 
     /**
-     * Новый Surface вместо занятого dav1d: плеер сразу отпускает старый (до него декодер идет на заглушку),
+     * Новый Surface вместо занятого программным декодером: плеер сразу отпускает старый (до него декодер идет на заглушку),
      * SurfaceView в GONE его уничтожает, а после VISIBLE создает новый, и плеер берет его через holder.
      */
     private fun recreateVideoSurface() {
         val player = viewModel.player ?: return
         val view = ui.standardSurfaceView
-        // shortcut: 3D-режим (GL Surface) не пересоздаем, dav1d там на практике не встречался
-        if (viewModel.inputType.value != StereoInputType.NONE || !view.holder.surface.isValid) return
+        if (viewModel.inputType.value != StereoInputType.NONE) {
+            player.clearVideoSurface()
+            glSurface = stereoRenderer?.recreateVideoSurface()
+            attachSurfaceToPlayer(player)
+            return
+        }
+        if (!view.holder.surface.isValid) return
         player.clearVideoSurfaceView(view)
         view.holder.addCallback(object : SurfaceHolder.Callback {
             override fun surfaceCreated(holder: SurfaceHolder) {}
@@ -1891,6 +1896,8 @@ class PlayerFragment : Fragment(), OnSurfaceReadyListener {
                 } else {
                     ui.glSurfaceView.onPause()
                     player.setVideoSurfaceView(ui.standardSurfaceView)
+                    // A software decoder may have drawn on it, then MediaCodec could not come back to 3D
+                    glSurface = stereoRenderer?.recreateVideoSurface()
                 }
             }
             ui.updateStereoLayout(viewModel.outputMode.value, viewModel.screenSeparation.value ?: 0f)

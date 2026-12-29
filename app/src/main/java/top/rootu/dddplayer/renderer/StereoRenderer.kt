@@ -177,6 +177,13 @@ class StereoRenderer(
         videoSurface?.let { surfaceReadyListener.onSurfaceReady(it) }
     }
 
+    /** A software decoder stays connected to its Surface until that one is released; the texture is kept. */
+    fun recreateVideoSurface(): Surface? {
+        val texture = surfaceTexture ?: return null
+        videoSurface?.release()
+        return Surface(texture).also { videoSurface = it }
+    }
+
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
         GLES20.glViewport(0, 0, width, height)
         screenAspectRatio = if (height > 0) width.toFloat() / height.toFloat() else 1f

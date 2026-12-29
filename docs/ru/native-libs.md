@@ -4,7 +4,7 @@
 
 | Файл | Модуль | Назначение |
 | :--- | :--- | :--- |
-| `lib-decoder-ffmpeg-release.aar` | `androidx.media3:lib-decoder-ffmpeg` | Программные аудиодекодеры (AC3/E-AC3/DTS/TrueHD и другие) |
+| `lib-decoder-ffmpeg-release.aar` | `androidx.media3:lib-decoder-ffmpeg` | Программные аудиодекодеры (AC3/E-AC3/DTS/TrueHD и другие) и видео MPEG-4 Part 2 (XviD/DivX), сборка `ffmpeg/build_ffmpeg.sh` |
 | `lib-decoder-av1-release.aar` | `androidx.media3:lib-decoder-av1` | Программный видеодекодер AV1 (dav1d) |
 | `lib-dovi-release.aar` | `:dovi` (этот репозиторий) | Конвертация Dolby Vision Profile 7 → 8.1 (`libdovi_bridge.so`: JNI-мост + libdovi) |
 
@@ -44,7 +44,7 @@ AAR нужно закоммитить. По умолчанию ABI `arm64-v8a,ar
 Бинарное расширение ffmpeg собрано со следующими декодерами:
 
 ```
-ENABLED_DECODERS=(vorbis opus flac alac pcm_mulaw pcm_alaw mp3 amrnb amrwb aac ac3 eac3 dca mlp truehd)
+ENABLED_DECODERS=(vorbis opus flac alac pcm_mulaw pcm_alaw mp3 amrnb amrwb aac ac3 eac3 dca mlp truehd mpeg4)
 ```
 
 Полные инструкции по сборке:

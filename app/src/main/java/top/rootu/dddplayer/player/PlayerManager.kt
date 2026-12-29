@@ -488,10 +488,11 @@ class PlayerManager(
     }
 
     /**
-     * dav1d рисует в Surface сам (ANativeWindow, подключение CPU) и не отключается от него, пока жив этот Surface:
+     * dav1d и FFmpeg (MPEG-4) рисуют в Surface сами (ANativeWindow, подключение CPU) и не отключаются от него, пока жив этот Surface:
      * MediaCodec к нему уже не подключится (SurfaceUtils err -22). Сбрасывает тот, кто выдал Surface заново.
      */
     var surfaceHeldBySoftwareDecoder = false
+    private var softwareVideoDecoder = false
     private val failedVideoDecoders = mutableSetOf<String>()
     private var currentMapDvToHevc = false
 
@@ -515,7 +516,7 @@ class PlayerManager(
             MediaCodecUtil.getDecoderInfos(mime, false, false).map { it.name }
         } catch (_: MediaCodecUtil.DecoderQueryException) {
             emptyList()
-        }
+        } + if (Mpeg4VideoRenderer.supports(mime)) listOf(Mpeg4VideoDecoder.NAME) else emptyList()
         if (!TrackLogic.canExcludeFailedDecoder(codecName, available, failedVideoDecoders)) return false
         failedVideoDecoders.add(codecName!!)
         return true
@@ -643,6 +644,12 @@ class PlayerManager(
                 // Стандартный рендерер заменяем своим с теми же параметрами (как в DefaultRenderersFactory):
                 // подмена DV на HEVC только для профилей с совместимым слоем HEVC и пересоздание декодера
                 // HiSilicon при смене поверхности (иначе зеленый экран после настроек), см. PlayerVideoRenderer
+                out.add(
+                    Mpeg4VideoRenderer(
+                        allowedVideoJoiningTimeMs, eventHandler, eventListener,
+                        DefaultRenderersFactory.MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY
+                    )
+                )
                 val index = (start until out.size).firstOrNull { out[it] is MediaCodecVideoRenderer } ?: return
                 out[index] = PlayerVideoRenderer(
                     MediaCodecVideoRenderer.Builder(context)
@@ -985,7 +992,12 @@ class PlayerManager(
                 initializedTimestampMs: Long,
                 initializationDurationMs: Long
             ) {
-                if (decoderName.contains("dav1d")) surfaceHeldBySoftwareDecoder = true
+                softwareVideoDecoder = decoderName.contains("dav1d") || decoderName == Mpeg4VideoDecoder.NAME
+            }
+
+            // Not at decoder init: a software decoder that never draws would get a new surface and a retry forever
+            override fun onRenderedFirstFrame(eventTime: AnalyticsListener.EventTime, output: Any, renderTimeMs: Long) {
+                if (softwareVideoDecoder) surfaceHeldBySoftwareDecoder = true
             }
 
             override fun onAudioDecoderInitialized(

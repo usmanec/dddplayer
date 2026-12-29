@@ -31,6 +31,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.dash.manifest.DashManifest
 import androidx.media3.exoplayer.hls.HlsManifest
 import androidx.media3.exoplayer.hls.playlist.HlsPlaylistTracker
+import androidx.media3.exoplayer.mediacodec.MediaCodecRenderer
 import androidx.media3.exoplayer.video.MediaCodecVideoDecoderException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -77,6 +78,7 @@ import top.rootu.dddplayer.player.TorrentPreviewSource
 import top.rootu.dddplayer.player.HlsPreviewSource
 import top.rootu.dddplayer.model.UrlQuality
 import top.rootu.dddplayer.model.Voiceover
+import top.rootu.dddplayer.player.Mpeg4VideoRenderer
 import top.rootu.dddplayer.player.PlayerManager
 import top.rootu.dddplayer.player.TorBoxClient
 import top.rootu.dddplayer.player.TorrentEngine
@@ -1063,17 +1065,23 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
             when (trackType) {
                 C.TRACK_TYPE_VIDEO -> {
-                    val decoderError = error.cause as? MediaCodecVideoDecoderException
-                    if (playerManager.surfaceHeldBySoftwareDecoder) {
+                    val failedDecoder = when (val cause = error.cause) {
+                        is MediaCodecVideoDecoderException -> cause.codecInfo?.name
+                        // Media3 itself falls back only between MediaCodec decoders, not to the built-in one
+                        is MediaCodecRenderer.DecoderInitializationException ->
+                            cause.codecInfo?.name?.takeIf { Mpeg4VideoRenderer.supports(error.rendererFormat?.sampleMimeType) }
+                        else -> null
+                    }
+                    // The built-in decoder's own error is not about a held surface: a retry would only repeat it
+                    val builtInFailed = failedDecoder == null && Mpeg4VideoRenderer.supports(error.rendererFormat?.sampleMimeType)
+                    if (playerManager.surfaceHeldBySoftwareDecoder && !builtInFailed) {
                         // Один раз с новым Surface: экран меняет его синхронно, до prepare ниже
                         playerManager.surfaceHeldBySoftwareDecoder = false
-                        Log.w(TAG, "Video decoder failed after dav1d. Retrying with a new surface...")
+                        Log.w(TAG, "Video decoder failed after a software one. Retrying with a new surface...")
                         _resetVideoSurface.value = Event(Unit)
-                    } else if (decoderError != null &&
-                        playerManager.excludeFailedVideoDecoder(decoderError.codecInfo?.name, error.rendererFormat)
-                    ) {
+                    } else if (playerManager.excludeFailedVideoDecoder(failedDecoder, error.rendererFormat)) {
                         // Декодер прошел configure, но упал на первых кадрах (например, аппаратный 8-битный HEVC на Main 10)
-                        Log.w(TAG, "Video decoder ${decoderError.codecInfo?.name} failed during playback. Retrying with fallback decoder...")
+                        Log.w(TAG, "Video decoder $failedDecoder failed during playback. Retrying with fallback decoder...")
                         _resetVideoSurface.value = Event(Unit)
                     } else if (revertUrlQuality()) {
                         return true

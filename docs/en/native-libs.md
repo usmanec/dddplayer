@@ -4,7 +4,7 @@ This folder (`app/libs`) contains prebuilt AARs that `app/build.gradle.kts` pick
 
 | File | Module | Purpose |
 | :--- | :--- | :--- |
-| `lib-decoder-ffmpeg-release.aar` | `androidx.media3:lib-decoder-ffmpeg` | Software audio decoders (AC3/E-AC3/DTS/TrueHD and more) |
+| `lib-decoder-ffmpeg-release.aar` | `androidx.media3:lib-decoder-ffmpeg` | Software audio decoders (AC3/E-AC3/DTS/TrueHD and more) and MPEG-4 Part 2 video (XviD/DivX), built by `ffmpeg/build_ffmpeg.sh` |
 | `lib-decoder-av1-release.aar` | `androidx.media3:lib-decoder-av1` | Software AV1 video decoder (dav1d) |
 | `lib-dovi-release.aar` | `:dovi` (this repository) | Dolby Vision Profile 7 → 8.1 conversion (`libdovi_bridge.so`: JNI bridge + libdovi) |
 
@@ -44,7 +44,7 @@ Licenses: libdovi is MIT (© quietvoid); the bridge and `DoviExtractorWrapper` /
 The binary ffmpeg extension was built with the following decoders:
 
 ```
-ENABLED_DECODERS=(vorbis opus flac alac pcm_mulaw pcm_alaw mp3 amrnb amrwb aac ac3 eac3 dca mlp truehd)
+ENABLED_DECODERS=(vorbis opus flac alac pcm_mulaw pcm_alaw mp3 amrnb amrwb aac ac3 eac3 dca mlp truehd mpeg4)
 ```
 
 Complete build instructions:
