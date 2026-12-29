@@ -722,6 +722,9 @@ class PlayerUiController(private val rootView: View) {
         aspectRatioFrame.translationY = (aspectRatioFrame.translationY + dy).coerceIn(-maxY, maxY)
     }
 
+    /** The panel is over the picture now: what must not pop up over the video can be said. */
+    var onControlsShown: (() -> Unit)? = null
+
     fun showControls() {
         if (inPictureInPicture) return
         controlsView.visibility = View.VISIBLE
@@ -730,6 +733,7 @@ class PlayerUiController(private val rootView: View) {
         updateClockVisibility() // Скрываем одиночные часы, т.к. показана панель
 
         playPauseButton.requestFocus()
+        onControlsShown?.invoke()
     }
 
     fun hideControls() {

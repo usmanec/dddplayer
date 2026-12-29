@@ -22,7 +22,7 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
     private val _updateInfo = MutableLiveData<UpdateInfo?>()
     val updateInfo: LiveData<UpdateInfo?> = _updateInfo
 
-    /** The first value of [updateInfo] is still to come: what was found at an earlier opening. A recreated view must not take a later one for it. */
+    /** The first value of [updateInfo] is still to come: what was found at an earlier opening. A later one waits for the control panel. */
     var isFirstInfoPending = true
 
     private val _downloadProgress = MutableLiveData<Int>()

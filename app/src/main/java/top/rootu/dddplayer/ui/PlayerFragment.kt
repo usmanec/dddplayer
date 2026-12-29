@@ -1593,6 +1593,15 @@ class PlayerFragment : Fragment(), OnSurfaceReadyListener {
             if (bufferDisplayMode == SettingsRepository.BUFFER_DISPLAY_CLOCK) "$percent%" else ""
     }
 
+    /** The new version, if there is one, once (it stays on the version button). */
+    private fun tellUpdate() {
+        val version = availableUpdateVersion ?: return
+        val context = context?.applicationContext ?: return
+        if (SettingsRepository.getInstance(context).tellUpdateOnce(version)) {
+            Toast.makeText(context, getString(R.string.update_found, version), Toast.LENGTH_LONG).show()
+        }
+    }
+
     /**
      * Слева в панели. Есть обновление - кнопка с иконкой и номером новой версии (открывает настройки на обновлении).
      * Иначе при выводе буфера "в панели" - просто текст буфера (обновления и так проверяются сами и в настройках),
@@ -1689,13 +1698,12 @@ class PlayerFragment : Fragment(), OnSurfaceReadyListener {
         }
 
         // UpdateViewModel Observers
+        ui.onControlsShown = ::tellUpdate
         updateViewModel.updateInfo.observe(viewLifecycleOwner) { info ->
-            // What is found now would pop up over the video: it is told at the next opening
-            if (updateViewModel.isFirstInfoPending && info != null && SettingsRepository.getInstance(requireContext()).tellUpdateOnce(info.version)) {
-                Toast.makeText(requireContext().applicationContext, getString(R.string.update_found, info.version), Toast.LENGTH_LONG).show()
-            }
-            updateViewModel.isFirstInfoPending = false
             availableUpdateVersion = info?.version
+            // Known from an earlier opening: said at once. What is found now would pop up over the video: it waits for the panel
+            if (updateViewModel.isFirstInfoPending || ui.controlsView.isVisible) tellUpdate()
+            updateViewModel.isFirstInfoPending = false
             updateBufferDisplay(viewModel.bufferedPercentage.value ?: 0)
         }
 
