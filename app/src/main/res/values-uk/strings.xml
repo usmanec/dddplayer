@@ -68,6 +68,8 @@
     <string name="setting_screen_separation">Розділення (IPD)</string>
     <string name="setting_vr_distortion">Спотворення (K1)</string>
     <string name="setting_vr_zoom">Масштаб VR</string>
+    <string name="setting_subtitle_delay">Затримка субтитрів</string>
+    <string name="subtitle_delay_format">%s мс</string>
     <string name="setting_audio_track">Аудіодоріжка</string>
     <string name="setting_subtitles">Субтитри</string>
     <string name="setting_hue_l">Відтінок (Ліве)</string>

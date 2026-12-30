@@ -68,6 +68,8 @@
     <string name="setting_screen_separation">瞳距 (IPD)</string>
     <string name="setting_vr_distortion">畸变 (K1)</string>
     <string name="setting_vr_zoom">VR 缩放</string>
+    <string name="setting_subtitle_delay">字幕延迟</string>
+    <string name="subtitle_delay_format">%s 毫秒</string>
     <string name="setting_audio_track">音轨</string>
     <string name="setting_subtitles">字幕</string>
     <string name="setting_hue_l">色相 (左)</string>

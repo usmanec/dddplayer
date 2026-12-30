@@ -72,6 +72,8 @@
     <string name="setting_screen_separation">Separation (IPD)</string>
     <string name="setting_vr_distortion">Distortion (K1)</string>
     <string name="setting_vr_zoom">VR Zoom</string>
+    <string name="setting_subtitle_delay">Subtitle Delay</string>
+    <string name="subtitle_delay_format">%s ms</string>
     <string name="setting_audio_track">Audio Track</string>
     <string name="setting_subtitles">Subtitles</string>
     <string name="setting_hue_l">Hue (Left)</string>
