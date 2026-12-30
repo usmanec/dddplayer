@@ -835,6 +835,7 @@ class PlayerUiController(private val rootView: View) {
             SettingType.SCREEN_SEPARATION -> context.getString(R.string.setting_screen_separation)
             SettingType.VR_DISTORTION -> context.getString(R.string.setting_vr_distortion)
             SettingType.VR_ZOOM -> context.getString(R.string.setting_vr_zoom)
+            SettingType.SUBTITLE_DELAY -> context.getString(R.string.setting_subtitle_delay)
             SettingType.AUDIO_TRACK -> context.getString(R.string.setting_audio_track)
             SettingType.SUBTITLES -> context.getString(R.string.setting_subtitles)
         }

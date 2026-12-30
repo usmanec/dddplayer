@@ -57,6 +57,7 @@ import androidx.media3.common.MediaItem as Media3MediaItem
 // --- Enums & Data Classes ---
 enum class SettingType {
     VIDEO_TYPE, OUTPUT_FORMAT, GLASSES_TYPE, RENDER_API, FILTER_MODE,
+    SUBTITLE_DELAY,
     CUSTOM_HUE_L, CUSTOM_HUE_R, CUSTOM_LEAK_L, CUSTOM_LEAK_R, CUSTOM_SPACE,
     SWAP_EYES, DEPTH_3D, SCREEN_SEPARATION, VR_DISTORTION, VR_ZOOM, AUDIO_TRACK, SUBTITLES
 }
@@ -84,6 +85,8 @@ data class VideoQualityOption(
 
 /** Вопрос "выключить на этот сеанс плеера": скорость при битстриме, масштаб при туннелировании. */
 enum class SessionPrompt { SPEED_BITSTREAM, ZOOM_TUNNELING }
+
+private const val SUBTITLE_DELAY_STEP_MS = 50
 
 // Обертка для одноразовых событий LiveData
 open class Event<out T>(private val content: T) {
@@ -1527,6 +1530,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun prepareSettingsPanel() {
+        backupSubtitleDelayMs = _subtitleDelayMs.value!!
         // Создаем копию текущих настроек для отката
         backupSettings = VideoSettings(
             "", 0, _inputType.value!!, _outputMode.value!!,
@@ -1538,6 +1542,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun restoreSettings() {
         backupSettings?.let { applySettings(it) }
         anaglyphDelegate.loadGlobalVrParams()
+        setSubtitleDelay(backupSubtitleDelayMs)
     }
 
     // Вызывается в главном потоке: значения выставляем синхронно,
@@ -1961,6 +1966,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             SettingType.SCREEN_SEPARATION -> _screenSeparation.value = SettingsMutator.modifyFloat(_screenSeparation.value!!, direction, 0.005f, -0.15f, 0.15f)
             SettingType.VR_DISTORTION -> anaglyphDelegate.setVrK1(SettingsMutator.modifyFloat(anaglyphDelegate.vrK1.value!!, direction, 0.02f, 0.0f, 2.0f))
             SettingType.VR_ZOOM -> anaglyphDelegate.setVrScale(SettingsMutator.modifyFloat(anaglyphDelegate.vrScale.value!!, direction, 0.05f, 0.5f, 3.0f))
+            SettingType.SUBTITLE_DELAY -> setSubtitleDelay(_subtitleDelayMs.value!! + direction * SUBTITLE_DELAY_STEP_MS)
             SettingType.AUDIO_TRACK -> {
                 val options = audioOptions
                 if (options.isNotEmpty()) {
@@ -2090,6 +2096,16 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         _toastMessage.value = getApplication<Application>().getString(R.string.msg_auto_detect, typeName)
     }
 
+    // Задержка субтитров (мс): на сеанс плеера, в Room не сохраняется
+    private val _subtitleDelayMs = MutableLiveData(0)
+    val subtitleDelayMs: LiveData<Int> = _subtitleDelayMs
+    private var backupSubtitleDelayMs = 0
+
+    private fun setSubtitleDelay(ms: Int) {
+        _subtitleDelayMs.value = ms
+        playerManager.subtitleDelayMs = ms
+    }
+
     private fun updateAvailableSettings() {
         val list = mutableListOf<SettingType>()
         list.add(SettingType.VIDEO_TYPE)
@@ -2117,6 +2133,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
         if (audioOptions.size > 1) list.add(SettingType.AUDIO_TRACK)
         if (subtitleOptions.size > 1) list.add(SettingType.SUBTITLES)
+        if (subtitleOptions.size > 1) list.add(SettingType.SUBTITLE_DELAY)
 
         _availableSettings.value = list
     }

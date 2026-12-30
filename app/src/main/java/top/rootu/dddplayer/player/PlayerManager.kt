@@ -6,6 +6,7 @@ import android.hardware.display.DisplayManager
 import android.media.audiofx.LoudnessEnhancer
 import android.os.Build
 import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.view.Display
 import android.view.accessibility.CaptioningManager
@@ -42,6 +43,8 @@ import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.text.TextOutput
+import androidx.media3.exoplayer.text.TextRenderer
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.exoplayer.upstream.DefaultAllocator
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
@@ -145,6 +148,11 @@ class PlayerManager(
 
     /** Туннелирование выключено до конца сеанса плеера (с ним не работает масштаб). */
     var tunnelingDisabledForSession = false
+
+    // Задержка субтитров (мс) живет в менеджере, чтобы переживать пересоздание плеера
+    private val textRenderers = mutableListOf<DelayedTextRenderer>()
+    var subtitleDelayMs: Int = 0
+        set(v) { field = v; textRenderers.forEach { it.delayUs = v * 1000L } }
 
     // Состояние для восстановления
     private var currentWindowIndex = 0
@@ -467,6 +475,24 @@ class PlayerManager(
                         .setMaxDroppedFramesToNotify(DefaultRenderersFactory.MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY),
                     mapDvToHevc
                 )
+            }
+
+            override fun buildTextRenderers(
+                context: Context,
+                output: TextOutput,
+                outputLooper: Looper,
+                extensionRendererMode: Int,
+                out: ArrayList<Renderer>
+            ) {
+                val start = out.size
+                super.buildTextRenderers(context, output, outputLooper, extensionRendererMode, out)
+                for (i in start until out.size) {
+                    val renderer = out[i] as? TextRenderer ?: continue
+                    out[i] = DelayedTextRenderer(renderer).also {
+                        it.delayUs = subtitleDelayMs * 1000L
+                        textRenderers.add(it)
+                    }
+                }
             }
 
             override fun buildAudioRenderers(
@@ -1127,6 +1153,7 @@ class PlayerManager(
         }
         mediaSession?.release()
         mediaSession = null
+        textRenderers.clear()
         loudnessEnhancer?.release()
         loudnessEnhancer = null
         exoPlayer = null

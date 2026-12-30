@@ -110,6 +110,8 @@
 (`updateAvailableSettings`). Влево/Вправо меняют значение (`changeSettingValue`), OK сохраняет
 в Room (`saveCurrentSettings`), «Назад» откатывает изменения (`restoreSettings`).
 
+Задержка субтитров (`DelayedTextRenderer`, шаг 50 мс) живет до закрытия плеера и в Room не сохраняется.
+
 ## Как добавить глобальную настройку
 
 1. `SettingsRepository`: добавьте геттер и сеттер (и константы значений, если они нужны). Значение по умолчанию

@@ -49,6 +49,8 @@
     <string name="setting_screen_separation">Разделение (IPD)</string>
     <string name="setting_vr_distortion">Искажение (K1)</string>
     <string name="setting_vr_zoom">Масштаб VR</string>
+    <string name="setting_subtitle_delay">Задержка субтитров</string>
+    <string name="subtitle_delay_format">%s мс</string>
     <string name="setting_audio_track">Аудиодорожка</string>
     <string name="setting_subtitles">Субтитры</string>
     <string name="setting_hue_l">Оттенок (Левый)</string>

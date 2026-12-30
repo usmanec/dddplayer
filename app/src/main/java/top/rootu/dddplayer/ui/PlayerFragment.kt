@@ -1392,6 +1392,7 @@ class PlayerFragment : Fragment(), OnSurfaceReadyListener {
         viewModel.swapEyes.observe(viewLifecycleOwner, updateTextObserver)
         viewModel.depth.observe(viewLifecycleOwner, updateTextObserver)
         viewModel.screenSeparation.observe(viewLifecycleOwner, updateTextObserver)
+        viewModel.subtitleDelayMs.observe(viewLifecycleOwner, updateTextObserver)
 
         viewModel.anaglyphDelegate.customHueOffsetL.observe(viewLifecycleOwner, updateTextObserver)
         viewModel.anaglyphDelegate.customHueOffsetR.observe(viewLifecycleOwner, updateTextObserver)
@@ -1655,6 +1656,10 @@ class PlayerFragment : Fragment(), OnSurfaceReadyListener {
             SettingType.SCREEN_SEPARATION -> getString(R.string.screen_separation_format, (viewModel.screenSeparation.value ?: 0f) * 100)
             SettingType.VR_DISTORTION -> getString(R.string.vr_distortion_format, viewModel.anaglyphDelegate.vrK1.value)
             SettingType.VR_ZOOM -> getString(R.string.vr_zoom_format, viewModel.anaglyphDelegate.vrScale.value)
+            SettingType.SUBTITLE_DELAY -> {
+                val ms = viewModel.subtitleDelayMs.value ?: 0
+                getString(R.string.subtitle_delay_format, if (ms > 0) "+$ms" else "$ms")
+            }
             SettingType.AUDIO_TRACK -> {
                 val track = viewModel.currentAudioTrack.value
                 track?.let { TrackLogic.buildTrackLabel(it, context) } ?: ""
