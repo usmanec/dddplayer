@@ -518,7 +518,7 @@ class PlayerActivity : AppCompatActivity() {
 
             // Длительность неизвестна (эфир): отдаем 0, а не служебное значение C.TIME_UNSET
             val duration = viewModel.player?.duration?.coerceAtLeast(0L)
-            val position = if (isCompleted) duration else viewModel.player?.currentPosition
+            val position = if (isCompleted) duration else viewModel.player?.currentPosition?.coerceAtLeast(0L)
 
             resultIntent.putExtra("position", position)
             resultIntent.putExtra("duration", duration)

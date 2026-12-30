@@ -70,6 +70,8 @@
     <string name="setting_vr_zoom">VR 缩放</string>
     <string name="setting_audio_track">音轨</string>
     <string name="setting_subtitles">字幕</string>
+    <string name="setting_audio_delay">音频延迟</string>
+    <string name="delay_ms_format">%s 毫秒</string>
     <string name="setting_hue_l">色相 (左)</string>
     <string name="setting_hue_r">色相 (右)</string>
     <string name="setting_leak_l">漏光 (左)</string>
