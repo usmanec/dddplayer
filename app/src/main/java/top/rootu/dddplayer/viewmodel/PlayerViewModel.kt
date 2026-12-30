@@ -58,7 +58,7 @@ import androidx.media3.common.MediaItem as Media3MediaItem
 enum class SettingType {
     VIDEO_TYPE, OUTPUT_FORMAT, GLASSES_TYPE, RENDER_API, FILTER_MODE,
     CUSTOM_HUE_L, CUSTOM_HUE_R, CUSTOM_LEAK_L, CUSTOM_LEAK_R, CUSTOM_SPACE,
-    SWAP_EYES, DEPTH_3D, SCREEN_SEPARATION, VR_DISTORTION, VR_ZOOM, AUDIO_TRACK, SUBTITLES
+    SWAP_EYES, DEPTH_3D, SCREEN_SEPARATION, VR_DISTORTION, VR_ZOOM, AUDIO_TRACK, AUDIO_DELAY, SUBTITLES
 }
 
 enum class GlassesGroup { RED_CYAN, YELLOW_BLUE, GREEN_MAGENTA, RED_BLUE }
@@ -81,6 +81,11 @@ data class VideoQualityOption(
     val trackIndex: Int,
     val isAuto: Boolean = false
 )
+
+// При отрицательной задержке звук читает буфер впереди позиции. Загрузка возобновляется, когда в буфере меньше 15 с,
+// поэтому при задержке около -15 с звук кончился бы раньше, и плеер навсегда остался бы в буферизации
+private const val AUDIO_DELAY_MAX_MS = 5000
+private const val AUDIO_DELAY_STEP_MS = 50
 
 /** Вопрос "выключить на этот сеанс плеера": скорость при битстриме, масштаб при туннелировании. */
 enum class SessionPrompt { SPEED_BITSTREAM, ZOOM_TUNNELING }
@@ -423,7 +428,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             checkLoadingStall(p)
             if (p.isPlaying || p.isLoading) {
                 if (!isUserInteracting) {
-                    _currentPosition.value = p.currentPosition
+                    // При отрицательной задержке звука позиция в начале видео бывает меньше нуля
+                    _currentPosition.value = p.currentPosition.coerceAtLeast(0L)
                 }
                 updateBufferInfo(p)
 
@@ -1491,7 +1497,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         val p = player ?: return
         updateWatchHistory()
 
-        val positionToSave = if (p.isCurrentMediaItemLive) 0L else p.currentPosition
+        val positionToSave = if (p.isCurrentMediaItemLive) 0L else p.currentPosition.coerceAtLeast(0L)
         // Получаем ID текущих дорожек
         val audioId = _currentAudioTrack.value?.format?.id
         val subId = if (_currentSubtitleTrack.value?.isOff == true) "disabled"
@@ -1532,10 +1538,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             "", 0, _inputType.value!!, _outputMode.value!!,
             _anaglyphType.value!!, _swapEyes.value!!, _depth.value!!
         )
+        backupAudioDelayMs = _audioDelayMs.value!!
         updateAvailableSettings()
     }
 
     fun restoreSettings() {
+        setAudioDelay(backupAudioDelayMs)
         backupSettings?.let { applySettings(it) }
         anaglyphDelegate.loadGlobalVrParams()
     }
@@ -1975,6 +1983,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     selectTrackByIndex(C.TRACK_TYPE_TEXT, nextIndex, fromUser = true)
                 }
             }
+            SettingType.AUDIO_DELAY -> setAudioDelay(
+                (_audioDelayMs.value!! + direction * AUDIO_DELAY_STEP_MS).coerceIn(-AUDIO_DELAY_MAX_MS, AUDIO_DELAY_MAX_MS)
+            )
         }
     }
 
@@ -2057,6 +2068,25 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    // Задержка звука (мс): на сеанс плеера, в Room не сохраняется
+    private val _audioDelayMs = MutableLiveData(0)
+    val audioDelayMs: LiveData<Int> = _audioDelayMs
+    private var backupAudioDelayMs = 0
+
+    private fun setAudioDelay(ms: Int) {
+        _audioDelayMs.value = ms
+        playerManager.audioDelayMs = ms
+        // При туннелировании картинку к звуку привязывает железо, сдвиг позиции на нее не действует
+        if (ms != 0 && repository.isTunnelingEnabled() && !playerManager.tunnelingDisabledForSession) {
+            playerManager.tunnelingDisabledForSession = true
+            _tunnelingActive.value = false
+            // Видео то же: несохраненный выбор в панели и дорожки не сбрасываем
+            isRecoveringFromError = true
+            keepTracksAcrossReload()
+            restartPlayer()
+        }
+    }
+
     fun setInputType(inputType: StereoInputType) {
         if (_inputType.value == inputType) return
         _inputType.value = inputType
@@ -2115,7 +2145,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 list.add(SettingType.SCREEN_SEPARATION); list.add(SettingType.VR_DISTORTION); list.add(SettingType.VR_ZOOM)
             }
         }
-        if (audioOptions.size > 1) list.add(SettingType.AUDIO_TRACK)
+        if (audioOptions.size > 1) {
+            list.add(SettingType.AUDIO_TRACK)
+            list.add(SettingType.AUDIO_DELAY)
+        }
         if (subtitleOptions.size > 1) list.add(SettingType.SUBTITLES)
 
         _availableSettings.value = list

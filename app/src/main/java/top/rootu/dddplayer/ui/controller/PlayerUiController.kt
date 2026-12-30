@@ -837,6 +837,7 @@ class PlayerUiController(private val rootView: View) {
             SettingType.VR_ZOOM -> context.getString(R.string.setting_vr_zoom)
             SettingType.AUDIO_TRACK -> context.getString(R.string.setting_audio_track)
             SettingType.SUBTITLES -> context.getString(R.string.setting_subtitles)
+            SettingType.AUDIO_DELAY -> context.getString(R.string.setting_audio_delay)
         }
     }
 

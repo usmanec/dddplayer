@@ -70,6 +70,8 @@
     <string name="setting_vr_zoom">Маштаб VR</string>
     <string name="setting_audio_track">Аўдыядарожка</string>
     <string name="setting_subtitles">Субцітры</string>
+    <string name="setting_audio_delay">Затрымка гуку</string>
+    <string name="delay_ms_format">%s мс</string>
     <string name="setting_hue_l">Адценне (Левае)</string>
     <string name="setting_hue_r">Адценне (Правае)</string>
     <string name="setting_leak_l">Уцечка (Левае)</string>

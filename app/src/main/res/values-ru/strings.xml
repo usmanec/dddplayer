@@ -51,6 +51,8 @@
     <string name="setting_vr_zoom">Масштаб VR</string>
     <string name="setting_audio_track">Аудиодорожка</string>
     <string name="setting_subtitles">Субтитры</string>
+    <string name="setting_audio_delay">Задержка звука</string>
+    <string name="delay_ms_format">%s мс</string>
     <string name="setting_hue_l">Оттенок (Левый)</string>
     <string name="setting_hue_r">Оттенок (Правый)</string>
     <string name="setting_leak_l">Утечка (Левый)</string>

@@ -1391,6 +1391,7 @@ class PlayerFragment : Fragment(), OnSurfaceReadyListener {
         viewModel.anaglyphType.observe(viewLifecycleOwner, updateTextObserver)
         viewModel.swapEyes.observe(viewLifecycleOwner, updateTextObserver)
         viewModel.depth.observe(viewLifecycleOwner, updateTextObserver)
+        viewModel.audioDelayMs.observe(viewLifecycleOwner, updateTextObserver)
         viewModel.screenSeparation.observe(viewLifecycleOwner, updateTextObserver)
 
         viewModel.anaglyphDelegate.customHueOffsetL.observe(viewLifecycleOwner, updateTextObserver)
@@ -1662,6 +1663,10 @@ class PlayerFragment : Fragment(), OnSurfaceReadyListener {
             SettingType.SUBTITLES -> {
                 val track = viewModel.currentSubtitleTrack.value
                 track?.let { TrackLogic.buildTrackLabel(it, context) } ?: ""
+            }
+            SettingType.AUDIO_DELAY -> {
+                val ms = viewModel.audioDelayMs.value ?: 0
+                getString(R.string.delay_ms_format, if (ms > 0) "+$ms" else "$ms")
             }
         }
 

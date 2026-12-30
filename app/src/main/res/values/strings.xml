@@ -74,6 +74,8 @@
     <string name="setting_vr_zoom">VR Zoom</string>
     <string name="setting_audio_track">Audio Track</string>
     <string name="setting_subtitles">Subtitles</string>
+    <string name="setting_audio_delay">Audio Delay</string>
+    <string name="delay_ms_format">%s ms</string>
     <string name="setting_hue_l">Hue (Left)</string>
     <string name="setting_hue_r">Hue (Right)</string>
     <string name="setting_leak_l">Leak (Left)</string>

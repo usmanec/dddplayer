@@ -120,6 +120,11 @@ class PlayerManager(
     private var iecSink: IecCarrierSink? = null
     private var transcodingSink: TranscodingAudioSink? = null
 
+    // Задержка звука (мс) живет в менеджере, чтобы переживать пересоздание плеера
+    private val audioSinks = mutableListOf<DelayedAudioSink>()
+    var audioDelayMs: Int = 0
+        set(v) { field = v; audioSinks.forEach { it.delayUs = v * 1000L } }
+
     /**
      * Проброс и перекодирование выключены до конца сеанса плеера: битстрим нельзя ускорить,
      * и для смены скорости звук декодируется в PCM. Применяется при пересоздании плеера.
@@ -601,7 +606,12 @@ class PlayerManager(
                     AudioPassthroughLogic.isAllowed(format.sampleMimeType, passthrough, passthroughFormats)
                 }
                 // Совсем снаружи: пока скорость не 1x, битстрим отдается декодеру
-                val finalSink = if (speedDecode) SpeedDecodeSink(policySink, { requestedSpeed }, iec, transcoder) else policySink
+                val speedSink = if (speedDecode) SpeedDecodeSink(policySink, { requestedSpeed }, iec, transcoder) else policySink
+                // Общий sink всех аудиорендереров, снаружи него - задержка звука
+                val finalSink = DelayedAudioSink(speedSink).also {
+                    it.delayUs = audioDelayMs * 1000L
+                    audioSinks.add(it)
+                }
 
                 // Проброс не зависит от приоритета декодеров: первым стоит рендерер без декодеров,
                 // он берет только то, что выход примет как есть
@@ -647,6 +657,9 @@ class PlayerManager(
         val player = ExoPlayer.Builder(appContext, renderersFactory)
             .setTrackSelector(trackSelector)
             .setLoadControl(loadControl)
+            // При уменьшении задержки звука позиция стоит, пока звук не догонит. По умолчанию через 10 с
+            // это ошибка "плеер завис"; скачок с +5 до -5 с на скорости 0.25x длится 40 с
+            .setStuckPlayingDetectionTimeoutMs(60_000)
             .setMediaSourceFactory(
                 DefaultMediaSourceFactory(appContext, extractorsFactory)
                     .setDataSourceFactory(createParsingDataSourceFactory())
@@ -1130,6 +1143,7 @@ class PlayerManager(
         loudnessEnhancer?.release()
         loudnessEnhancer = null
         exoPlayer = null
+        audioSinks.clear()
 
         // Зануляем коллбеки ТОЛЬКО если это полное уничтожение плеера (выход из приложения),
         // чтобы не сломать "горячую перезагрузку" при смене настроек.
