@@ -30,7 +30,9 @@ object IntentUtils {
         return HistorySource(kind, source, intent.getStringExtra(EXTRA_HISTORY_NAME).orEmpty())
     }
 
-    fun isForceM3u(intent: Intent): Boolean = intent.getBooleanExtra(EXTRA_FORCE_M3U, false)
+    // Другие приложения открывают плейлисты как аудио, а у ссылки content:// на конце нет .m3u
+    fun isForceM3u(intent: Intent): Boolean = intent.getBooleanExtra(EXTRA_FORCE_M3U, false) ||
+        intent.type?.lowercase() in setOf("audio/x-mpegurl", "audio/mpegurl")
 
     /**
      * Парсит Intent и возвращает список медиа-элементов и стартовую позицию.

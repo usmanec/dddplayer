@@ -67,6 +67,7 @@ import top.rootu.dddplayer.ui.controller.PlayerTimerController
 import top.rootu.dddplayer.ui.controller.PlayerTouchHandler
 import top.rootu.dddplayer.ui.controller.PlayerUiController
 import top.rootu.dddplayer.utils.IntentUtils
+import top.rootu.dddplayer.utils.isTv
 import top.rootu.dddplayer.utils.afr.AfrFormatItem
 import top.rootu.dddplayer.utils.afr.AutoFrameRateHelper
 import top.rootu.dddplayer.utils.afr.DisplayHolder
@@ -1225,6 +1226,13 @@ class PlayerFragment : Fragment(), OnSurfaceReadyListener {
                 updateTimeLabelsUI(position)
             }
         }
+        viewModel.musicTrack.observe(viewLifecycleOwner) {
+            ui.musicCover.update(it, viewModel.playIntent.value == true)
+            if (!requireContext().isTv()) ui.setMusicInfoPanel(it != null)
+            updateControlButtonsVisibility()
+        }
+        // Намерение, а не isPlaying: перемотка и буферизация не должны останавливать пластинку
+        viewModel.playIntent.observe(viewLifecycleOwner) { ui.musicCover.update(viewModel.musicTrack.value, it) }
         viewModel.videoTitle.observe(viewLifecycleOwner) { refreshInfoPanelData() }
 
         // Инфопанель при смене элемента (по настройке или в эфирном режиме)
@@ -1815,7 +1823,8 @@ class PlayerFragment : Fragment(), OnSurfaceReadyListener {
         // До подсчета дорожек кнопки выбора остаются видимыми, как в разметке
         val counts = viewModel.trackCounts.value
         ui.buttonSpeed.isVisible = shown(SettingsRepository.BUTTON_SPEED)
-        ui.buttonResize.isVisible = shown(SettingsRepository.BUTTON_RESIZE)
+        // В музыке увеличивать нечего, а ряд на телефоне узкий
+        ui.buttonResize.isVisible = shown(SettingsRepository.BUTTON_RESIZE) && (requireContext().isTv() || viewModel.musicTrack.value == null)
         ui.buttonPip.isVisible = shown(SettingsRepository.BUTTON_PIP) &&
             (activity as? PlayerActivity)?.supportsPictureInPicture == true
         ui.buttonQuality.isVisible = shown(SettingsRepository.BUTTON_QUALITY) && (counts == null || counts.video > 1)

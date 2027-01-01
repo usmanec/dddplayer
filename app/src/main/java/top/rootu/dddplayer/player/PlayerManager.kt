@@ -68,6 +68,7 @@ import top.rootu.dddplayer.data.SettingsRepository
 import top.rootu.dddplayer.logic.AudioBufferLogic
 import top.rootu.dddplayer.logic.AudioMixerLogic
 import top.rootu.dddplayer.logic.AudioPassthroughLogic
+import top.rootu.dddplayer.logic.MusicTrack
 import top.rootu.dddplayer.logic.M3uParser
 import top.rootu.dddplayer.logic.StreamTypeLogic
 import top.rootu.dddplayer.logic.UnifiedMetadataReader
@@ -707,6 +708,14 @@ class PlayerManager(
                         requestedSpeed = playbackParameters.speed
                         super.setPlaybackParameters(playbackParameters)
                     }
+
+                    // Сессия показывает название песни, а не файла
+                    override fun getMediaMetadata(): MediaMetadata = MusicTrack.withTagTitle(super.getMediaMetadata(), currentTracks)
+
+                    private val titled = HashMap<Player.Listener, Player.Listener>()
+                    override fun addListener(listener: Player.Listener) =
+                        super.addListener(titled.getOrPut(listener) { MusicTrack.titledListener(listener) { mediaMetadata } })
+                    override fun removeListener(listener: Player.Listener) = super.removeListener(titled.remove(listener) ?: listener)
 
                     override fun stop() {
                         onStopRequested?.invoke() ?: super.stop()

@@ -1,0 +1,15 @@
+<!-- Cover of a track without its own one. Flat shapes: Android 6 has no gradients in vectors -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="200dp"
+    android:height="200dp"
+    android:viewportWidth="200"
+    android:viewportHeight="200">
+    <path android:fillColor="#FF2A2F6B" android:pathData="M0,0h200v200h-200z" />
+    <path android:fillColor="#FF4B3F9E" android:pathData="M0,0L140,0L0,140Z" />
+    <path android:fillColor="#FF8A4FBF" android:pathData="M0,0L70,0L0,70Z" />
+    <path android:fillColor="#FF1D4E7E" android:pathData="M200,70L200,200L70,200Z" />
+    <path android:fillColor="#FF17788C" android:pathData="M200,140L200,200L140,200Z" />
+    <group android:scaleX="4.6" android:scaleY="4.6" android:translateX="44.8" android:translateY="44.8">
+        <path android:fillColor="#FFF2F2F7" android:pathData="M12,3v10.55c-0.59,-0.34 -1.27,-0.55 -2,-0.55 -2.21,0 -4,1.79 -4,4s1.79,4 4,4 4,-1.79 4,-4V7h4V3h-6z" />
+    </group>
+</vector>

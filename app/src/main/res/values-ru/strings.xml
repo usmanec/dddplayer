@@ -445,10 +445,10 @@
     <string name="wizard_param_ghost">Подавление двоения</string>
     <string name="files_title">Файлы</string>
     <string name="files_internal_storage">Внутренняя память</string>
-    <string name="files_empty">Здесь нет видео</string>
+    <string name="files_empty">Здесь нет видео и музыки</string>
     <string name="files_no_access">Нет доступа к этой папке</string>
     <string name="files_all_access_title">Доступ ко всем файлам</string>
-    <string name="files_all_access_desc">Нужен, чтобы видеть субтитры рядом с видео (Android 11+)</string>
+    <string name="files_all_access_desc">Нужен, чтобы видеть субтитры и музыку (Android 11+)</string>
     <string name="files_all_access_unavailable">На этом устройстве нет экрана для выдачи доступа ко всем файлам</string>
     <string name="files_permission_denied">Без доступа к хранилищу файлы не видны</string>
     <string name="files_folder">Папка</string>

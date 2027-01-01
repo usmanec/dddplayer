@@ -32,6 +32,7 @@ import top.rootu.dddplayer.R
 import top.rootu.dddplayer.data.SettingsRepository
 import top.rootu.dddplayer.data.VideoSettings
 import top.rootu.dddplayer.logic.AnaglyphLogic
+import top.rootu.dddplayer.logic.MusicTrack
 import top.rootu.dddplayer.logic.SettingsMutator
 import top.rootu.dddplayer.logic.StereoFormatLogic
 import top.rootu.dddplayer.logic.StreamTypeLogic
@@ -156,6 +157,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     val duration: LiveData<Long> = _duration
     private val _videoTitle = MutableLiveData<String?>()
     val videoTitle: LiveData<String?> = _videoTitle
+
+    // Играет файл без видео: вместо картинки показывается обложка
+    private val _musicTrack = MutableLiveData<MusicTrack?>()
+    val musicTrack: LiveData<MusicTrack?> = _musicTrack
     private val _isBuffering = MutableLiveData<Boolean>()
     val isBuffering: LiveData<Boolean> = _isBuffering
     private val _toastMessage = MutableLiveData<String?>()
@@ -506,6 +511,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 return
             }
             _fatalError.postValue(error)
+            _musicTrack.value = null
             _isPlaying.postValue(false)
             _playIntent.postValue(false)
         }
@@ -530,6 +536,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
         override fun onTracksChanged(tracks: Tracks) {
             updateTracksInfo(tracks)
+            if (!tracks.isEmpty) {
+                val item = player?.currentMediaItem
+                _musicTrack.value = MusicTrack.from(item?.mediaId.orEmpty(), tracks, item?.mediaMetadata, _videoTitle.value)
+            }
         }
 
         override fun onCues(cueGroup: CueGroup) {
@@ -778,6 +788,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             val title = mediaItem?.mediaMetadata?.title?.toString()
             currentUri = mediaItem?.localConfiguration?.uri?.toString()
             _videoTitle.value = title ?: mediaItem?.localConfiguration?.uri?.lastPathSegment
+            // После песни: имя следующей, пока не известны ее дорожки, а не старая обложка
+            if (_musicTrack.value != null) {
+                _musicTrack.value = MusicTrack(mediaItem?.mediaId.orEmpty(), _videoTitle.value, null, artworkUri = mediaItem?.mediaMetadata?.artworkUri)
+            }
 
             _hasPrevious.value = p.hasPreviousMediaItem()
             _hasNext.value = p.hasNextMediaItem()
@@ -1314,6 +1328,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun loadPlaylist(items: List<MediaItem>, startIndex: Int, isM3u: Boolean = false) {
         val indexedItems = items.mapIndexed { index, item -> item.copy(absoluteIndex = index) }
+        _musicTrack.value = null
         hlsFallbackTried.clear()
         _currentPlaylist.value = indexedItems
         _isM3uPlaylist.value = isM3u

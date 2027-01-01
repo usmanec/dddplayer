@@ -11,6 +11,7 @@ data class FileEntry(
     val size: Long = 0L
 ) {
     val isVideo: Boolean get() = !isDirectory && FileBrowserLogic.isVideo(name)
+    val isAudio: Boolean get() = !isDirectory && FileBrowserLogic.isAudio(name)
     val isPlaylist: Boolean get() = !isDirectory && FileBrowserLogic.isPlaylist(name)
 }
 
@@ -23,22 +24,38 @@ object FileBrowserLogic {
         "mkv", "mp4", "m4v", "mov", "avi", "webm", "ts", "m2ts", "mts", "mpg", "mpeg", "vob",
         "wmv", "flv", "3gp", "3gpp", "ogv", "divx"
     )
+    // Только то, что открывает плеер: без ape, wma и dsf
+    private val AUDIO_EXTENSIONS = setOf("flac", "mp3", "m4a", "aac", "ogg", "oga", "opus", "wav", "mka", "ac3", "eac3")
     private val PLAYLIST_EXTENSIONS = setOf("m3u", "m3u8")
 
     private fun extension(name: String): String = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
 
     fun isVideo(name: String): Boolean = extension(name) in VIDEO_EXTENSIONS
 
+    fun isAudio(name: String): Boolean = extension(name) in AUDIO_EXTENSIONS
+
+    private const val MUSIC_QUEUE = 300
+
+    /**
+     * Часть папки, которая уходит в плеер. Папки с тысячами песен обычны и не влезают в Intent (около 500 КБ):
+     * берутся только песни вокруг открытой. Видео всегда идут папкой целиком.
+     */
+    fun queueRange(size: Int, index: Int, audio: Boolean): IntRange {
+        if (!audio || size <= MUSIC_QUEUE) return 0 until size
+        val from = (index - MUSIC_QUEUE / 2).coerceIn(0, size - MUSIC_QUEUE)
+        return from until from + MUSIC_QUEUE
+    }
+
     fun isPlaylist(name: String): Boolean = extension(name) in PLAYLIST_EXTENSIONS
 
     /**
-     * Что показываем: папки (кроме скрытых), видео и плейлисты. Папки сверху, дальше по имени
+     * Что показываем: папки (кроме скрытых), видео, музыку и плейлисты. Папки сверху, дальше по имени
      * с учетом чисел ("Серия 2" раньше "Серия 10").
      */
     fun visibleEntries(entries: List<FileEntry>): List<FileEntry> {
         val collator = newCollator()
         return entries
-            .filter { !it.name.startsWith(".") && (it.isDirectory || it.isVideo || it.isPlaylist) }
+            .filter { !it.name.startsWith(".") && (it.isDirectory || it.isVideo || it.isAudio || it.isPlaylist) }
             // Ключ сравнения считаем один раз на файл, а не в каждом сравнении
             .map { it to collator.getCollationKey(sortKey(it.name)) }
             .sortedWith(compareBy<Pair<FileEntry, java.text.CollationKey>> { !it.first.isDirectory }.thenBy { it.second })

@@ -36,6 +36,7 @@ import top.rootu.dddplayer.ui.PosterCard
 import top.rootu.dddplayer.ui.SubtitleStyleOptions
 import top.rootu.dddplayer.ui.adapter.OptionsAdapter
 import top.rootu.dddplayer.ui.adapter.PlaylistAdapter
+import top.rootu.dddplayer.ui.view.MusicCoverView
 import top.rootu.dddplayer.ui.widget.CenterLayoutManager
 import top.rootu.dddplayer.ui.widget.OutlineTextView
 import top.rootu.dddplayer.viewmodel.SettingType
@@ -53,6 +54,7 @@ class PlayerUiController(private val rootView: View) {
     val glSurfaceView: StereoGLSurfaceView = rootView.findViewById(R.id.gl_surface_view)
 
     // Views
+    val musicCover: MusicCoverView = rootView.findViewById(R.id.music_cover)
     val dimOverlay: View = rootView.findViewById(R.id.dim_overlay)
     val touchZoneTop: View = rootView.findViewById(R.id.touch_zone_top)
     val subtitleView: SubtitleView = rootView.findViewById(R.id.subtitle_view)
@@ -685,6 +687,16 @@ class PlayerUiController(private val rootView: View) {
         updateClockVisibility() // Показываем одиночные часы, если они разрешены
 
         rootView.findViewById<View>(R.id.root_container).requestFocus()
+    }
+
+    /**
+     * Экран обложки уже показывает название и картинку: в инфопанели остаются только стрелка назад и часы.
+     * Через alpha, чтобы не трогать видимость этих вью.
+     */
+    fun setMusicInfoPanel(music: Boolean) {
+        val alpha = if (music) 0f else 1f
+        listOf(R.id.poster_card, R.id.video_title, R.id.info_badges_container).forEach { topInfoPanel.findViewById<View>(it).alpha = alpha }
+        topInfoPanel.background?.mutate()?.alpha = if (music) 0 else 255
     }
 
     fun loadPoster(uri: android.net.Uri?, playlistIndex: Int, playlistSize: Int, showIndex: Boolean) {

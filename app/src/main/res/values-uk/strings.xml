@@ -417,10 +417,10 @@
     <string name="wizard_param_ghost">Придушення двоїння</string>
     <string name="files_title">Файли</string>
     <string name="files_internal_storage">Внутрішня пам’ять</string>
-    <string name="files_empty">Тут немає відео</string>
+    <string name="files_empty">Тут немає відео та музики</string>
     <string name="files_no_access">Немає доступу до цієї теки</string>
     <string name="files_all_access_title">Доступ до всіх файлів</string>
-    <string name="files_all_access_desc">Потрібен, щоб бачити субтитри поруч із відео (Android 11+)</string>
+    <string name="files_all_access_desc">Потрібен, щоб бачити субтитри та музику (Android 11+)</string>
     <string name="files_all_access_unavailable">На цьому пристрої немає екрана для надання доступу до всіх файлів</string>
     <string name="files_permission_denied">Без доступу до сховища файли не видно</string>
     <string name="files_folder">Тека</string>
