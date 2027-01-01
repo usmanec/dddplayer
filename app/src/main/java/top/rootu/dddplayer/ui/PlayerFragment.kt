@@ -67,6 +67,7 @@ import top.rootu.dddplayer.ui.controller.PlayerTimerController
 import top.rootu.dddplayer.ui.controller.PlayerTouchHandler
 import top.rootu.dddplayer.ui.controller.PlayerUiController
 import top.rootu.dddplayer.utils.IntentUtils
+import top.rootu.dddplayer.utils.isTv
 import top.rootu.dddplayer.utils.afr.AfrFormatItem
 import top.rootu.dddplayer.utils.afr.AutoFrameRateHelper
 import top.rootu.dddplayer.utils.afr.DisplayHolder
@@ -587,6 +588,8 @@ class PlayerFragment : Fragment(), OnSurfaceReadyListener {
             true
         }
         updateControlButtonsVisibility()
+        updateBackgroundButton()
+        ui.buttonBackground.setOnClickListener { toggleBackgroundPlay() }
         ui.buttonBack.setOnClickListener { requireActivity().finish() }
         ui.buttonPip.setOnClickListener {
             (activity as? PlayerActivity)?.enterPlayerPictureInPicture(showError = true)
@@ -729,7 +732,18 @@ class PlayerFragment : Fragment(), OnSurfaceReadyListener {
      * @param focusId ID элемента, на который нужно установить фокус.
      */
     private fun showMainMenu(focusId: String? = null) {
-        val menuItems = viewModel.getMainMenuItems(requireContext())
+        val menuItems = viewModel.getMainMenuItems(requireContext()).toMutableList()
+        // Телефоны: фоновое воспроизведение включается и из меню. На ТВ меню как было
+        if (!isTv()) {
+            val repo = SettingsRepository.getInstance(requireContext().applicationContext)
+            menuItems.add(
+                0, MenuItem(
+                    "background", getString(R.string.pref_background_play),
+                    getString(if (repo.isBackgroundPlayEnabled()) R.string.state_on else R.string.state_off),
+                    R.drawable.ic_headphones
+                )
+            )
+        }
 
         showSideMenu(getString(R.string.menu_main_title), menuItems, focusId) { selected ->
             if (selected == null) return@showSideMenu
@@ -740,6 +754,10 @@ class PlayerFragment : Fragment(), OnSurfaceReadyListener {
                 "speed" -> showPlaybackSpeedMenu()
                 "resize" -> showResizeMenu()
                 "aspect" -> showAspectRatioMenu()
+                "background" -> {
+                    sideMenuDialog?.dismiss()
+                    toggleBackgroundPlay()
+                }
                 "quick_settings" -> {
                     sideMenuDialog?.dismiss()
                     viewModel.prepareSettingsPanel()
@@ -1821,6 +1839,26 @@ class PlayerFragment : Fragment(), OnSurfaceReadyListener {
         ui.buttonQuality.isVisible = shown(SettingsRepository.BUTTON_QUALITY) && (counts == null || counts.video > 1)
         ui.buttonAudio.isVisible = shown(SettingsRepository.BUTTON_AUDIO) && (counts == null || counts.audio > 1)
         ui.buttonSubs.isVisible = shown(SettingsRepository.BUTTON_SUBTITLES) && (counts == null || counts.subtitles > 0)
+        ui.buttonBackground.isVisible = !isTv() && shown(SettingsRepository.BUTTON_BACKGROUND)
+    }
+
+    private fun isTv(): Boolean = requireContext().isTv()
+
+    private fun toggleBackgroundPlay() {
+        val repo = SettingsRepository.getInstance(requireContext().applicationContext)
+        val enabled = !repo.isBackgroundPlayEnabled()
+        repo.setBackgroundPlayEnabled(enabled)
+        viewModel.attachNotification()
+        updateBackgroundButton()
+        timerController.resetControlsTimer()
+        Toast.makeText(requireContext(), if (enabled) R.string.background_play_on else R.string.background_play_off, Toast.LENGTH_SHORT).show()
+    }
+
+    // Приглушенная кнопка - выключено
+    private fun updateBackgroundButton() {
+        val enabled = SettingsRepository.getInstance(requireContext().applicationContext).isBackgroundPlayEnabled()
+        ui.buttonBackground.alpha = if (enabled) 1f else 0.4f
+        ViewCompat.setStateDescription(ui.buttonBackground, getString(if (enabled) R.string.state_on else R.string.state_off))
     }
 
     private fun shouldAskExitConfirmation(): Boolean {
@@ -1867,6 +1905,7 @@ class PlayerFragment : Fragment(), OnSurfaceReadyListener {
         verticalGesturesEnabled = settingsRepo.isVolumeBrightnessGesturesEnabled()
         hiddenControlButtons = settingsRepo.getHiddenControlButtons()
         ui.buttonBack.isVisible = settingsRepo.isBackButtonEnabled()
+        updateBackgroundButton()
         updateControlButtonsVisibility()
 
         // Обновляем видимость часов и стиль субтитров (на случай, если изменили в настройках)
@@ -1882,6 +1921,7 @@ class PlayerFragment : Fragment(), OnSurfaceReadyListener {
 
     override fun onStart() {
         super.onStart()
+        viewModel.attachNotification()
         // Возобновляем, только если видео играло при уходе с экрана (или это новый плейлист).
         // Пауза снимается в onStop, а не в onPause, чтобы видео продолжало играть в PiP.
         // Плеер остановлен в onStop ради HDMI-выхода: готовим заново с той же позиции
@@ -1902,12 +1942,22 @@ class PlayerFragment : Fragment(), OnSurfaceReadyListener {
         viewModel.saveCurrentSettings()
     }
 
+    private fun shouldPlayInBackground(player: Player): Boolean =
+        !isTv() && player.playWhenReady && (activity as? PlayerActivity)?.isLeavingApp == true &&
+            SettingsRepository.getInstance(requireContext().applicationContext).isBackgroundPlayEnabled()
+
     override fun onStop() {
         // Уход с экрана во время паузы AFR: отложенный запуск отменяем, иначе видео заиграет в фоне
         val pausedByAfr = afrPausedPlayback
         afrPausedPlayback = false
         afrResumeHandler.removeCallbacks(afrResumeRunnable)
-        viewModel.player?.let { player ->
+        val player = viewModel.player
+        if (player != null && shouldPlayInBackground(player)) {
+            // Приостановленный GL-экран не берет кадры, и полная поверхность остановила бы воспроизведение в фоне
+            if (viewModel.inputType.value != StereoInputType.NONE) player.clearVideoSurface()
+            // Поставленное на паузу из уведомления остается на паузе и при возврате
+            viewModel.resumePlayWhenReady = false
+        } else if (player != null) {
             viewModel.resumePlayWhenReady = player.playWhenReady || pausedByAfr
             player.pause()
             // Битстрим на HDMI в системе один: плеер в фоне держит его, и следующий
@@ -1926,6 +1976,13 @@ class PlayerFragment : Fragment(), OnSurfaceReadyListener {
     fun setPictureInPictureMode(enabled: Boolean) {
         inPictureInPicture = enabled
         if (_ui == null) return
+        // Окно закрыли, а не развернули: видео не должно идти в фоне
+        if (!isTv() && !enabled && !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            viewModel.player?.let {
+                viewModel.resumePlayWhenReady = viewModel.resumePlayWhenReady || it.playWhenReady
+                it.pause()
+            }
+        }
         if (enabled) {
             dimJob?.cancel()
             timerController.stopControlsTimer()

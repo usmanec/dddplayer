@@ -331,6 +331,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     val player: ExoPlayer? get() = playerManager.exoPlayer
     val isDirectAudioOutput: Boolean get() = playerManager.isDirectAudioOutput
 
+    fun attachNotification() = playerManager.attachNotification()
+
     /** Смена режима экрана (AFR) завершилась: битстрим-выход открываем заново. */
     fun refreshDirectAudioOutput(reason: String) = playerManager.refreshDirectAudioOutput(reason)
     /** Плеер остановлен в onStop, чтобы освободить HDMI-выход; в onStart его нужно подготовить заново. */

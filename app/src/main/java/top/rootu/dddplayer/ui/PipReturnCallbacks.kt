@@ -12,8 +12,11 @@ import android.os.Bundle
  */
 class PipReturnCallbacks : Application.ActivityLifecycleCallbacks {
 
-    // Запущенные экраны приложения, кроме плеера
-    private var startedScreens = 0
+    companion object {
+        // Запущенные экраны приложения, кроме плеера
+        var startedScreens = 0
+            private set
+    }
 
     override fun onActivityStarted(activity: Activity) {
         if (activity is PlayerActivity) return

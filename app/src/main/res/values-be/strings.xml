@@ -123,6 +123,14 @@
     <string name="decoder_only_device">Толькі дэкодэры прылады</string>
     <string name="pref_audio_decoder_sw_desc">Кодэкі FFmpeg: vorbis, opus, flac, alac, pcm_mulaw, pcm_alaw, mp3, amrnb, amrwb, aac, ac3, eac3, dca (DTS), mlp, truehd</string>
     <string name="pref_auto_pip_desc">Аўтаматычна адкрываць невялікае акно з відэа пры згортванні падчас прайгравання.</string>
+    <string name="pref_background_play">Прайграванне ў фоне</string>
+    <string name="pref_background_play_desc">Гук працягваецца, калі праграма згорнута або экран выключаны. Кіраванне — у апавяшчэнні і на экране блакіроўкі.</string>
+    <string name="media_seek_back">Назад на 15 секунд</string>
+    <string name="media_seek_forward">Наперад на 15 секунд</string>
+    <string name="background_play_on">Гук працягнецца ў фоне</string>
+    <string name="background_play_off">У фоне будзе паўза</string>
+    <string name="state_on">Укл</string>
+    <string name="state_off">Выкл</string>
     <string name="pref_downmix_config">Прэсэт мікшара</string>
     <string name="pref_downmix_config_desc">Гучнасць каналаў (фронт, цэнтр, тылы, бакавыя, сабвуфер): узмацненне голасу, начны рэжым або свой варыянт</string>
     <string name="pref_downmix_preset">Прэсет:</string>
