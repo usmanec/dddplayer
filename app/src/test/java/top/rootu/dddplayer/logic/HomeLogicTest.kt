@@ -45,4 +45,11 @@ class HomeLogicTest {
         assertEquals("http://192.168.1.10:8200/rootDesc.xml" to "64$1", HomeLogic.parseDlnaSource(source))
         assertEquals(null, HomeLogic.parseDlnaSource("http://only-location"))
     }
+
+    @Test
+    fun `music and a film of one folder are two entries`() {
+        fun entry(uri: String) = HistoryEntry(HistoryEntry.KIND_FOLDER, "/f", "f", uri, uri, 1, 2, 0)
+        assertEquals("folder:/f", entry("file:///f/film.mkv").key)
+        assertEquals("folder:audio:/f", entry("file:///f/song.mp3").key)
+    }
 }

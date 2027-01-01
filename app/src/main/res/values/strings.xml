@@ -445,10 +445,10 @@
     <string name="wizard_param_ghost">Ghost suppression</string>
     <string name="files_title">Files</string>
     <string name="files_internal_storage">Internal storage</string>
-    <string name="files_empty">No videos here</string>
+    <string name="files_empty">No videos or music here</string>
     <string name="files_no_access">No access to this folder</string>
     <string name="files_all_access_title">All files access</string>
-    <string name="files_all_access_desc">Needed to see subtitles next to videos (Android 11+)</string>
+    <string name="files_all_access_desc">Needed to see subtitles and music files (Android 11+)</string>
     <string name="files_all_access_unavailable">This device has no screen to grant all files access</string>
     <string name="files_permission_denied">Without storage access files are not visible</string>
     <string name="files_folder">Folder</string>

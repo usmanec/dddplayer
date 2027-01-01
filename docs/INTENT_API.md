@@ -7,10 +7,10 @@
 ## Точка входа
 
 `PlayerActivity` (`exported`, повторный Intent приходит в `onNewIntent`) принимает `ACTION_VIEW`
-для `rtsp`, `http`, `https`, `ftp`, `content`, `file`. Подходят MIME-типы `video/*`, `application/sdp`,
+для `rtsp`, `http`, `https`, `ftp`, `content`, `file`. Подходят MIME-типы `video/*`, `audio/*`, `application/sdp`,
 HLS (`application/vnd.apple.mpegurl`, `application/x-mpegURL`), `application/dash+xml`, а также
-видео-расширения в пути без MIME-типа (см. `AndroidManifest.xml`). Для не-сетевых URI сначала запрашивается разрешение
-`READ_MEDIA_VIDEO` (API 33+) или `READ_EXTERNAL_STORAGE`.
+видео-расширения в пути без MIME-типа (см. `AndroidManifest.xml`). Ссылка с типом `audio/x-mpegurl` или `audio/mpegurl` проверяется как M3U-плейлист (`IntentUtils.isForceM3u`). Для не-сетевых URI сначала запрашивается разрешение
+`READ_MEDIA_VIDEO` или `READ_MEDIA_AUDIO` для музыки (API 33+) или `READ_EXTERNAL_STORAGE`.
 
 `handleIntent` → `IntentUtils.parseIntent(context, intent)` → `Pair<List<MediaItem>, startIndex>`
 → `PlayerViewModel.loadMedia`. Флаг `return_result` читается отдельно.

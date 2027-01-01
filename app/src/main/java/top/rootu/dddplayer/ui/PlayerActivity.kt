@@ -33,6 +33,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.Player
 import top.rootu.dddplayer.BuildConfig
+import top.rootu.dddplayer.logic.FileBrowserLogic
 import top.rootu.dddplayer.R
 import top.rootu.dddplayer.data.SettingsRepository
 import top.rootu.dddplayer.utils.IntentUtils
@@ -410,8 +411,9 @@ class PlayerActivity : AppCompatActivity() {
 
         // Определяем нужное разрешение в зависимости от версии Android
         val permissionToRequest = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            // Android 13+ (API 33+): Запрашиваем доступ к видео
-            Manifest.permission.READ_MEDIA_VIDEO
+            // Android 13+ (API 33+): Запрашиваем доступ к видео или музыке
+            val isAudio = intent.type?.startsWith("audio/") == true || FileBrowserLogic.isAudio(uri.path.orEmpty())
+            if (isAudio) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_MEDIA_VIDEO
         } else {
             // Android 6-12: Старое разрешение
             Manifest.permission.READ_EXTERNAL_STORAGE

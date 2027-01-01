@@ -53,6 +53,7 @@ import top.rootu.dddplayer.player.SmbConnections
 import top.rootu.dddplayer.utils.IntentUtils
 import top.rootu.dddplayer.utils.StorageRoot
 import top.rootu.dddplayer.utils.StorageRoots
+import top.rootu.dddplayer.utils.isTv
 import java.io.File
 import java.util.UUID
 
@@ -66,8 +67,8 @@ class FileBrowserActivity : AppCompatActivity() {
 
     private enum class RowType {
         HEADER, HISTORY, HISTORY_TOGGLE, SAVED_PLAYLIST, ADD_PLAYLIST, ACCESS, STORAGE,
-        DLNA_SERVER, DLNA_SEARCH, SMB_SERVER, ADD_SMB, PARENT, DIR, VIDEO, PLAYLIST, DLNA_FOLDER, DLNA_VIDEO,
-        SMB_DIR, SMB_VIDEO
+        DLNA_SERVER, DLNA_SEARCH, SMB_SERVER, ADD_SMB, PARENT, DIR, VIDEO, AUDIO, PLAYLIST, DLNA_FOLDER, DLNA_VIDEO,
+        SMB_DIR, SMB_VIDEO, SMB_AUDIO
     }
 
     private data class Row(
@@ -117,8 +118,9 @@ class FileBrowserActivity : AppCompatActivity() {
 
     private val sizeUnits by lazy { resources.getStringArray(R.array.file_size_units).toList() }
 
-    private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (!granted) Toast.makeText(this, R.string.files_permission_denied, Toast.LENGTH_LONG).show()
+    private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
+        // Пусто: диалог прервал поворот экрана, новый экран спросит снова
+        if (granted.isNotEmpty() && granted.values.none { it }) Toast.makeText(this, R.string.files_permission_denied, Toast.LENGTH_LONG).show()
         openInitial()
     }
 
@@ -160,7 +162,8 @@ class FileBrowserActivity : AppCompatActivity() {
             }
         }
 
-        if (hasReadPermission()) openInitial() else permissionLauncher.launch(readPermission())
+        // После двух отказов система отвечает сама, без диалога
+        if (hasReadPermission() && hasAudioPermission()) openInitial() else permissionLauncher.launch(readPermissions())
     }
 
     override fun onResume() {
@@ -203,6 +206,14 @@ class FileBrowserActivity : AppCompatActivity() {
     private fun readPermission(): String =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Manifest.permission.READ_MEDIA_VIDEO
         else Manifest.permission.READ_EXTERNAL_STORAGE
+
+    private fun readPermissions(): Array<String> =
+        if (hasAudioPermission()) arrayOf(readPermission()) else arrayOf(readPermission(), Manifest.permission.READ_MEDIA_AUDIO)
+
+    /** Android 13+ прячет музыку без него. ТВ не спрашивается: там есть строка "Все файлы", она показывает и музыку. */
+    private fun hasAudioPermission(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || isTv() || Environment.isExternalStorageManager() ||
+                ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_AUDIO) == PackageManager.PERMISSION_GRANTED
 
     private fun hasAllFilesAccess(): Boolean =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager()
@@ -379,6 +390,7 @@ class FileBrowserActivity : AppCompatActivity() {
             result.add(
                 when {
                     entry.isDirectory -> Row(RowType.DIR, entry.name, getString(R.string.files_folder), entry.path)
+                    entry.isAudio -> Row(RowType.AUDIO, entry.name, FileBrowserLogic.formatSize(entry.size, sizeUnits), entry.path)
                     entry.isPlaylist -> Row(RowType.PLAYLIST, entry.name, FileBrowserLogic.formatSize(entry.size, sizeUnits), entry.path)
                     else -> Row(RowType.VIDEO, entry.name, FileBrowserLogic.formatSize(entry.size, sizeUnits), entry.path)
                 }
@@ -425,6 +437,7 @@ class FileBrowserActivity : AppCompatActivity() {
             val key = SmbConnections.uriOf(address).toString()
             when {
                 entry.isDirectory -> result.add(Row(RowType.SMB_DIR, entry.name, getString(R.string.files_folder), key, address))
+                entry.isAudio -> result.add(Row(RowType.SMB_AUDIO, entry.name, FileBrowserLogic.formatSize(entry.size, sizeUnits), key, address))
                 entry.isVideo -> result.add(Row(RowType.SMB_VIDEO, entry.name, FileBrowserLogic.formatSize(entry.size, sizeUnits), key, address))
             }
         }
@@ -465,7 +478,7 @@ class FileBrowserActivity : AppCompatActivity() {
             }
             RowType.ADD_SMB -> showSmbDialog(null)
             RowType.SMB_DIR -> (location as? Location.Smb)?.let { open(it.copy(address = row.data as SmbAddress)) }
-            RowType.SMB_VIDEO -> playSmbFolder(row)
+            RowType.SMB_VIDEO, RowType.SMB_AUDIO -> playSmbFolder(row)
             RowType.PARENT -> when (val current = location) {
                 is Location.Local -> open(parentOf(current.path), focusPath = current.path)
                 is Location.Dlna -> open(current.parent ?: Location.Home, focusPath = dlnaKey(current))
@@ -476,7 +489,7 @@ class FileBrowserActivity : AppCompatActivity() {
                 val entry = row.data as DlnaEntry
                 open(Location.Dlna(current.server, entry.id, entry.title, current))
             }
-            RowType.VIDEO -> playFolder(row)
+            RowType.VIDEO, RowType.AUDIO -> playFolder(row)
             RowType.DLNA_VIDEO -> playDlnaFolder(row)
             RowType.PLAYLIST -> {
                 val uri = Uri.fromFile(File(row.path))
@@ -507,7 +520,9 @@ class FileBrowserActivity : AppCompatActivity() {
     // Видео папки открываются плейлистом с выбранного: следующая серия запускается сама
     private fun playFolder(selected: Row) {
         val dir = (location as? Location.Local)?.path ?: return
-        val videos = rows.filter { it.type == RowType.VIDEO }
+        val files = rows.filter { it.type == selected.type } // либо видео, либо музыка папки
+        val range = FileBrowserLogic.queueRange(files.size, files.indexOf(selected), selected.type == RowType.AUDIO)
+        val videos = files.slice(range)
         play(
             videos.map { Uri.fromFile(File(it.path)) },
             videos.map { it.title },
@@ -539,7 +554,8 @@ class FileBrowserActivity : AppCompatActivity() {
 
     private fun playSmbFolder(selected: Row) {
         val current = location as? Location.Smb ?: return
-        val videos = rows.filter { it.type == RowType.SMB_VIDEO }
+        val files = rows.filter { it.type == selected.type }
+        val videos = files.slice(FileBrowserLogic.queueRange(files.size, files.indexOf(selected), selected.type == RowType.SMB_AUDIO))
         playSmb(videos.map { it.data as SmbAddress }, videos.indexOf(selected).coerceAtLeast(0), current.address, smbFileNames)
     }
 
@@ -561,6 +577,14 @@ class FileBrowserActivity : AppCompatActivity() {
         startActivity(intent)
     }
 
+    /** Файлы папки, которые уходят в плеер вместе с последним открытым. */
+    private fun queueOf(files: List<FileEntry>, entry: HistoryEntry, uriOf: (FileEntry) -> Uri): List<FileEntry> {
+        val audio = FileBrowserLogic.isAudio(entry.uri)
+        val same = files.filter { if (audio) it.isAudio else it.isVideo }
+        if (!audio) return same
+        return same.slice(FileBrowserLogic.queueRange(same.size, same.indexOfFirst { uriOf(it).toString() == entry.uri }, true))
+    }
+
     // SMB: заново читаем сетевую папку и открываем ее видео с последнего просмотренного
     private fun resumeSmb(entry: HistoryEntry) {
         val folder = SmbConnections.addressOf(Uri.parse(entry.source)) ?: return
@@ -575,7 +599,9 @@ class FileBrowserActivity : AppCompatActivity() {
             }
             progress.isVisible = false
             val videos = entries?.let { list ->
-                FileBrowserLogic.visibleEntries(list.map { FileEntry(it.name, it.name, it.isDirectory, it.size) }).filter { it.isVideo }
+                queueOf(FileBrowserLogic.visibleEntries(list.map { FileEntry(it.name, it.name, it.isDirectory, it.size) }), entry) {
+                    SmbConnections.uriOf(folder.copy(path = SmbLogic.childPath(folder.path, it.name)))
+                }
             }.orEmpty().map { folder.copy(path = SmbLogic.childPath(folder.path, it.name)) }
             val index = videos.indexOfFirst { SmbConnections.uriOf(it).toString() == entry.uri }
             if (entries == null || index < 0) {
@@ -593,7 +619,7 @@ class FileBrowserActivity : AppCompatActivity() {
             HistoryEntry.KIND_FOLDER -> {
                 val files = File(entry.source).listFiles()
                 val videos = files?.let { list ->
-                    FileBrowserLogic.visibleEntries(list.map { FileEntry(it.name, it.absolutePath, it.isDirectory) }).filter { it.isVideo }
+                    queueOf(FileBrowserLogic.visibleEntries(list.map { FileEntry(it.name, it.absolutePath, it.isDirectory) }), entry) { Uri.fromFile(File(it.path)) }
                 }.orEmpty()
                 val uris = videos.map { Uri.fromFile(File(it.path)) }
                 val index = uris.indexOfFirst { it.toString() == entry.uri }
@@ -814,6 +840,7 @@ class FileBrowserActivity : AppCompatActivity() {
                     RowType.DLNA_SEARCH -> R.drawable.ic_update
                     RowType.PARENT -> R.drawable.ic_arrow_left
                     RowType.DIR, RowType.DLNA_FOLDER, RowType.SMB_DIR -> R.drawable.ic_folder
+                    RowType.AUDIO, RowType.SMB_AUDIO -> R.drawable.ic_audio_track
                     RowType.VIDEO, RowType.DLNA_VIDEO, RowType.SMB_VIDEO -> R.drawable.ic_video_file
                 }
             )

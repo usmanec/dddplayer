@@ -11,11 +11,11 @@ class FileBrowserLogicTest {
     private fun dir(name: String) = FileEntry(name, "/x/$name", isDirectory = true)
 
     @Test
-    fun `videos and playlists are shown, other files and hidden entries are not`() {
+    fun `videos, music and playlists are shown, other files and hidden entries are not`() {
         val result = FileBrowserLogic.visibleEntries(
-            listOf(file("movie.MKV"), file("movie.srt"), file("list.m3u"), file("notes.txt"), dir(".thumbnails"), dir("Series"))
+            listOf(file("movie.MKV"), file("movie.srt"), file("song.Mp3"), file("list.m3u"), file("notes.txt"), dir(".thumbnails"), dir("Series"))
         ).map { it.name }
-        assertEquals(listOf("Series", "list.m3u", "movie.MKV"), result)
+        assertEquals(listOf("Series", "list.m3u", "movie.MKV", "song.Mp3"), result)
     }
 
     @Test
@@ -49,5 +49,15 @@ class FileBrowserLogicTest {
         assertEquals("512 B", FileBrowserLogic.formatSize(512, units))
         assertEquals("1.5 KB", FileBrowserLogic.formatSize(1536, units))
         assertEquals("3.0 GB", FileBrowserLogic.formatSize(3L * 1024 * 1024 * 1024, units))
+    }
+
+    @Test
+    fun `a huge music folder is cut around the opened song, videos are not`() {
+        assertEquals(0 until 300, FileBrowserLogic.queueRange(300, 299, audio = true))
+        assertEquals(0 until 5000, FileBrowserLogic.queueRange(5000, 10, audio = false))
+        assertEquals(0 until 300, FileBrowserLogic.queueRange(5000, 10, audio = true))
+        assertEquals(850 until 1150, FileBrowserLogic.queueRange(5000, 1000, audio = true))
+        assertEquals(4700 until 5000, FileBrowserLogic.queueRange(5000, 4999, audio = true))
+        assertEquals(0 until 300, FileBrowserLogic.queueRange(5000, -1, audio = true))
     }
 }

@@ -41,6 +41,7 @@ object OpenSourceLicenses {
         Component(
             "Plezy", "GPL-3.0", "https://github.com/edde746/plezy",
             "IEC 61937 packers (DTS-HD, TrueHD/MAT), Dolby Vision P7 conversion track output"
-        )
+        ),
+        Component("SmartTube", "MIT", "https://github.com/yuliskov/SmartTube", "MusicCoverView (cover screen of a track)")
     )
 }

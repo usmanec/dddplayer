@@ -53,6 +53,7 @@ To experience the 3D effect, you will need **anaglyph glasses** (e.g., Red-Cyan)
     *   Configurable network buffer size in MB (limited to the available memory), buffer indicator.
     *   Auto Frame Rate (AFR): switches the display refresh rate (and optionally resolution) to match the video.
     *   Picture-in-Picture (optional auto PiP).
+    *   Music: audio files in the file browser and from other apps; files without video show the cover from the tags or the playlist with a spinning record.
     *   Forced aspect ratio (4:3, 16:9, 1.85, 2.35, 2.39), fit / crop / stretch / custom zoom modes.
     *   Playback speed, audio and subtitle track selection with preferred languages.
 *   **TV-friendly UI**: remote-control navigation, configurable OK/Up buttons, on-screen clock, exit confirmation, pause dimming for OLED screens; touch gestures on phones (seek, volume, brightness, playlist swipe, pinch to zoom and move the picture).

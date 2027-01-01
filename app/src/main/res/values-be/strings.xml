@@ -417,10 +417,10 @@
     <string name="wizard_param_ghost">Падаўленне двоення</string>
     <string name="files_title">Файлы</string>
     <string name="files_internal_storage">Унутраная памяць</string>
-    <string name="files_empty">Тут няма відэа</string>
+    <string name="files_empty">Тут няма відэа і музыкі</string>
     <string name="files_no_access">Няма доступу да гэтай папкі</string>
     <string name="files_all_access_title">Доступ да ўсіх файлаў</string>
-    <string name="files_all_access_desc">Патрэбны, каб бачыць субцітры побач з відэа (Android 11+)</string>
+    <string name="files_all_access_desc">Патрэбны, каб бачыць субцітры і музыку (Android 11+)</string>
     <string name="files_all_access_unavailable">На гэтай прыладзе няма экрана для выдачы доступу да ўсіх файлаў</string>
     <string name="files_permission_denied">Без доступу да сховішча файлы не бачныя</string>
     <string name="files_folder">Папка</string>

@@ -431,10 +431,10 @@
     <string name="wizard_param_ghost">重影抑制</string>
     <string name="files_title">文件</string>
     <string name="files_internal_storage">内部存储</string>
-    <string name="files_empty">这里没有视频</string>
+    <string name="files_empty">这里没有视频或音乐</string>
     <string name="files_no_access">无法访问此文件夹</string>
     <string name="files_all_access_title">所有文件访问权限</string>
-    <string name="files_all_access_desc">用于查看视频旁边的字幕（Android 11+）</string>
+    <string name="files_all_access_desc">用于查看字幕和音乐文件（Android 11+）</string>
     <string name="files_all_access_unavailable">此设备没有授予所有文件访问权限的界面</string>
     <string name="files_permission_denied">没有存储访问权限，无法看到文件</string>
     <string name="files_folder">文件夹</string>
