@@ -1184,6 +1184,15 @@
                     </LinearLayout>
                     <androidx.appcompat.widget.SwitchCompat android:id="@+id/switch_back_button" android:layout_width="wrap_content" android:layout_height="wrap_content" android:clickable="false" android:focusable="false" />
                 </LinearLayout>
+
+                <!-- Панель навигации вместе с панелями плеера (телефоны) -->
+                <LinearLayout android:id="@+id/item_nav_bar" style="@style/SettingsItemContainer">
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:duplicateParentState="true">
+                        <TextView style="@style/SettingsItemTitle" android:text="@string/pref_nav_bar" />
+                        <TextView style="@style/SettingsItemDesc" android:text="@string/pref_nav_bar_desc" />
+                    </LinearLayout>
+                    <androidx.appcompat.widget.SwitchCompat android:id="@+id/switch_nav_bar" android:layout_width="wrap_content" android:layout_height="wrap_content" android:clickable="false" android:focusable="false" />
+                </LinearLayout>
             </LinearLayout>
 
             <LinearLayout

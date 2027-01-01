@@ -48,6 +48,7 @@ import top.rootu.dddplayer.utils.LocaleUtils
 import top.rootu.dddplayer.model.StereoOutputMode
 import top.rootu.dddplayer.viewmodel.GlobalSettingsViewModel
 import top.rootu.dddplayer.viewmodel.UpdateViewModel
+import top.rootu.dddplayer.utils.isTv
 
 class GlobalSettingsActivity : AppCompatActivity() {
 
@@ -178,6 +179,8 @@ class GlobalSettingsActivity : AppCompatActivity() {
     private lateinit var switchSwipeEdge: SwitchCompat
     private lateinit var itemBackButton: LinearLayout
     private lateinit var switchBackButton: SwitchCompat
+    private lateinit var itemNavBar: LinearLayout
+    private lateinit var switchNavBar: SwitchCompat
     private lateinit var itemControlButtons: LinearLayout
     private lateinit var textControlButtonsValue: TextView
     private lateinit var itemShowClock: LinearLayout
@@ -462,6 +465,9 @@ class GlobalSettingsActivity : AppCompatActivity() {
         switchSwipeEdge = findViewById(R.id.switch_swipe_edge)
         itemBackButton = findViewById(R.id.item_back_button)
         switchBackButton = findViewById(R.id.switch_back_button)
+        itemNavBar = findViewById(R.id.item_nav_bar)
+        itemNavBar.isVisible = !isTv()
+        switchNavBar = findViewById(R.id.switch_nav_bar)
         itemControlButtons = findViewById(R.id.item_control_buttons)
         textControlButtonsValue = findViewById(R.id.text_control_buttons_value)
         itemShowClock = findViewById(R.id.item_show_clock)
@@ -713,6 +719,9 @@ class GlobalSettingsActivity : AppCompatActivity() {
         itemBackButton.setOnClickListener {
             settingsViewModel.toggleBackButton(!switchBackButton.isChecked)
         }
+        itemNavBar.setOnClickListener {
+            settingsViewModel.toggleNavBarWithControls(!switchNavBar.isChecked)
+        }
         itemControlButtons.setOnClickListener {
             val keys = SettingsRepository.HIDEABLE_BUTTONS
             val hidden = settingsViewModel.hiddenControlButtons.value ?: emptySet()
@@ -962,6 +971,7 @@ class GlobalSettingsActivity : AppCompatActivity() {
         }
         settingsViewModel.isSwipeEdgeExclusionEnabled.observe(this) { switchSwipeEdge.isChecked = it }
         settingsViewModel.isBackButtonEnabled.observe(this) { switchBackButton.isChecked = it }
+        settingsViewModel.isNavBarWithControls.observe(this) { switchNavBar.isChecked = it }
         settingsViewModel.hiddenControlButtons.observe(this) { hidden ->
             val total = SettingsRepository.HIDEABLE_BUTTONS.size
             val visible = SettingsRepository.HIDEABLE_BUTTONS.count { it !in hidden }

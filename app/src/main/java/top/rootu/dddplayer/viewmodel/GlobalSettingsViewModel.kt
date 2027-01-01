@@ -167,6 +167,9 @@ class GlobalSettingsViewModel(application: Application) : AndroidViewModel(appli
     private val _isBackButtonEnabled = MutableLiveData(repository.isBackButtonEnabled())
     val isBackButtonEnabled: LiveData<Boolean> = _isBackButtonEnabled
 
+    private val _isNavBarWithControls = MutableLiveData(repository.isNavBarWithControls())
+    val isNavBarWithControls: LiveData<Boolean> = _isNavBarWithControls
+
     private val _hiddenControlButtons = MutableLiveData(repository.getHiddenControlButtons())
     val hiddenControlButtons: LiveData<Set<String>> = _hiddenControlButtons
 
@@ -485,6 +488,11 @@ class GlobalSettingsViewModel(application: Application) : AndroidViewModel(appli
     fun toggleBackButton(enabled: Boolean) {
         repository.setBackButtonEnabled(enabled)
         _isBackButtonEnabled.value = enabled
+    }
+
+    fun toggleNavBarWithControls(enabled: Boolean) {
+        repository.setNavBarWithControls(enabled)
+        _isNavBarWithControls.value = enabled
     }
 
     fun setHiddenControlButtons(buttons: Set<String>) {

@@ -33,7 +33,7 @@
         app:layout_constraintTop_toTopOf="@id/seek_bar"
         tools:text="1:00:48" />
 
-    <SeekBar
+    <top.rootu.dddplayer.ui.view.TouchSeekBar
         android:id="@+id/seek_bar"
         android:layout_width="0dp"
         android:layout_height="wrap_content"

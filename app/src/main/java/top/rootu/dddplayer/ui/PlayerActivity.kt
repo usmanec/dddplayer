@@ -13,6 +13,7 @@ import android.content.IntentFilter
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.drawable.Icon
 import android.os.Build
@@ -453,7 +454,23 @@ class PlayerActivity : AppCompatActivity() {
         val controller = WindowCompat.getInsetsController(window, window.decorView)
         controller.systemBarsBehavior =
             WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        controller.hide(WindowInsetsCompat.Type.systemBars())
+        controller.hide(if (navigationBarShown) WindowInsetsCompat.Type.statusBars() else WindowInsetsCompat.Type.systemBars())
+    }
+
+    private var navigationBarShown = false
+
+    /** Телефоны: панель на экране вместе с панелями плеера, чтобы выйти из приложения хватало одного свайпа. */
+    fun showNavigationBar(show: Boolean) {
+        if (show == navigationBarShown) return
+        navigationBarShown = show
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        if (show) {
+            @Suppress("DEPRECATION")
+            window.navigationBarColor = Color.TRANSPARENT
+            controller.show(WindowInsetsCompat.Type.navigationBars())
+        } else {
+            controller.hide(WindowInsetsCompat.Type.navigationBars())
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
