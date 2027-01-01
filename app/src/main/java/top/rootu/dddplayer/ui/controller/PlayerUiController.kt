@@ -103,6 +103,7 @@ class PlayerUiController(private val rootView: View) {
     val buttonPlaylist: ImageButton = controlsView.findViewById(R.id.button_playlist)
     val buttonAudio: ImageButton = controlsView.findViewById(R.id.button_audio)
     val buttonSubs: ImageButton = controlsView.findViewById(R.id.button_subs)
+    val buttonBackground: ImageButton = controlsView.findViewById(R.id.button_background)
     val buttonSettings: ImageButton = controlsView.findViewById(R.id.button_settings)
 
     // Settings Panel

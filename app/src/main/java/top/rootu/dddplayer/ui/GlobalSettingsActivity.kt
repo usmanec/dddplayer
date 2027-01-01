@@ -45,6 +45,7 @@ import top.rootu.dddplayer.player.DoviBridge
 import top.rootu.dddplayer.ui.adapter.SideMenuAdapter
 import top.rootu.dddplayer.ui.calibration.CalibrationWizardActivity
 import top.rootu.dddplayer.utils.LocaleUtils
+import top.rootu.dddplayer.utils.isTv
 import top.rootu.dddplayer.model.StereoOutputMode
 import top.rootu.dddplayer.viewmodel.GlobalSettingsViewModel
 import top.rootu.dddplayer.viewmodel.UpdateViewModel
@@ -506,6 +507,12 @@ class GlobalSettingsActivity : AppCompatActivity() {
         itemAutoPip.setOnClickListener {
             settingsViewModel.toggleAutoPip(!switchAutoPip.isChecked)
         }
+        val switchBackgroundPlay = findViewById<SwitchCompat>(R.id.switch_background_play)
+        findViewById<View>(R.id.item_background_play).apply {
+            isVisible = !isTv()
+            setOnClickListener { settingsViewModel.toggleBackgroundPlay(!switchBackgroundPlay.isChecked) }
+        }
+        settingsViewModel.isBackgroundPlay.observe(this) { switchBackgroundPlay.isChecked = it }
 
         // Пресет микшера
         itemDownmixConfig.setOnClickListener {
@@ -714,7 +721,7 @@ class GlobalSettingsActivity : AppCompatActivity() {
             settingsViewModel.toggleBackButton(!switchBackButton.isChecked)
         }
         itemControlButtons.setOnClickListener {
-            val keys = SettingsRepository.HIDEABLE_BUTTONS
+            val keys = hideableButtons()
             val hidden = settingsViewModel.hiddenControlButtons.value ?: emptySet()
             val checked = BooleanArray(keys.size) { keys[it] !in hidden }
             ChoiceDialog.showMulti(this, getString(R.string.pref_control_buttons), keys.map { getControlButtonLabel(it) }, checked) { visible ->
@@ -963,8 +970,8 @@ class GlobalSettingsActivity : AppCompatActivity() {
         settingsViewModel.isSwipeEdgeExclusionEnabled.observe(this) { switchSwipeEdge.isChecked = it }
         settingsViewModel.isBackButtonEnabled.observe(this) { switchBackButton.isChecked = it }
         settingsViewModel.hiddenControlButtons.observe(this) { hidden ->
-            val total = SettingsRepository.HIDEABLE_BUTTONS.size
-            val visible = SettingsRepository.HIDEABLE_BUTTONS.count { it !in hidden }
+            val total = hideableButtons().size
+            val visible = hideableButtons().count { it !in hidden }
             textControlButtonsValue.text = getString(R.string.pref_control_buttons_value, visible, total)
         }
 
@@ -1129,6 +1136,10 @@ class GlobalSettingsActivity : AppCompatActivity() {
         }
     )
 
+    // Кнопка фонового воспроизведения есть только на телефонах
+    private fun hideableButtons() =
+        SettingsRepository.HIDEABLE_BUTTONS.filter { it != SettingsRepository.BUTTON_BACKGROUND || !isTv() }
+
     private fun getControlButtonLabel(key: String): String = when (key) {
         SettingsRepository.BUTTON_SPEED -> getString(R.string.playback_speed)
         SettingsRepository.BUTTON_RESIZE -> getString(R.string.playback_zoom)
@@ -1136,6 +1147,7 @@ class GlobalSettingsActivity : AppCompatActivity() {
         SettingsRepository.BUTTON_QUALITY -> getString(R.string.button_label_quality)
         SettingsRepository.BUTTON_AUDIO -> getString(R.string.button_label_audio)
         SettingsRepository.BUTTON_SUBTITLES -> getString(R.string.button_label_subtitles)
+        SettingsRepository.BUTTON_BACKGROUND -> getString(R.string.pref_background_play)
         else -> key
     }
 

@@ -132,6 +132,14 @@
     <string name="decoder_only_device">Только декодеры устройства</string>
     <string name="pref_audio_decoder_sw_desc">Кодеки FFmpeg: vorbis, opus, flac, alac, pcm_mulaw, pcm_alaw, mp3, amrnb, amrwb, aac, ac3, eac3, dca (DTS), mlp, truehd</string>
     <string name="pref_auto_pip_desc">Автоматически открывать небольшое окно с видео при сворачивании во время воспроизведения.</string>
+    <string name="pref_background_play">Воспроизведение в фоне</string>
+    <string name="pref_background_play_desc">Звук продолжается, когда приложение свернуто или экран выключен. Управление — в уведомлении и на экране блокировки.</string>
+    <string name="media_seek_back">Назад на 15 секунд</string>
+    <string name="media_seek_forward">Вперед на 15 секунд</string>
+    <string name="background_play_on">Звук продолжится в фоне</string>
+    <string name="background_play_off">В фоне будет пауза</string>
+    <string name="state_on">Вкл</string>
+    <string name="state_off">Выкл</string>
     <string name="pref_downmix_config">Пресет микшера</string>
     <string name="pref_downmix_config_desc">Громкость каналов (фронт, центр, тылы, боковые, сабвуфер): усиление голоса, ночной режим или свой вариант</string>
     <string name="pref_downmix_preset">Пресет:</string>

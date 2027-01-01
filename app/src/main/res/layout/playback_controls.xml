@@ -211,6 +211,18 @@
         app:layout_constraintTop_toTopOf="@id/center_controls"
         app:layout_constraintStart_toEndOf="@id/center_controls">
 
+        <!-- Фоновое воспроизведение: только телефоны (видимостью управляет PlayerFragment) -->
+        <ImageButton
+            android:id="@+id/button_background"
+            style="@style/PlayerSecondaryControlButton"
+            android:contentDescription="@string/pref_background_play"
+            android:src="@drawable/ic_headphones"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            app:tint="@color/tv_white"
+            android:padding="8dp"
+            android:visibility="gone"
+            android:nextFocusUp="@id/seek_bar" />
+
         <!-- Speed -->
         <TextView
             android:id="@+id/button_speed"

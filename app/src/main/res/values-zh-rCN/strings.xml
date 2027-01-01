@@ -125,6 +125,14 @@
     <string name="decoder_only_device">仅使用设备解码器</string>
     <string name="pref_audio_decoder_sw_desc">FFmpeg 编解码器：vorbis, opus, flac, alac, pcm_mulaw, pcm_alaw, mp3, amrnb, amrwb, aac, ac3, eac3, dca (DTS), mlp, truehd</string>
     <string name="pref_auto_pip_desc">播放期间将应用最小化时，自动打开视频小窗。</string>
+    <string name="pref_background_play">后台播放</string>
+    <string name="pref_background_play_desc">离开应用或关闭屏幕后继续播放声音。可在通知和锁屏界面中控制。</string>
+    <string name="media_seek_back">后退 15 秒</string>
+    <string name="media_seek_forward">前进 15 秒</string>
+    <string name="background_play_on">将在后台继续播放声音</string>
+    <string name="background_play_off">进入后台时暂停</string>
+    <string name="state_on">开</string>
+    <string name="state_off">关</string>
     <string name="pref_downmix_config">混音预设</string>
     <string name="pref_downmix_config_desc">声道音量（前置、中置、后置、侧置、低音炮）：人声增强、夜间模式或自定义</string>
     <string name="pref_downmix_preset">预设：</string>

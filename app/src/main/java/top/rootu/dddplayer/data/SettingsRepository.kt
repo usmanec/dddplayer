@@ -84,7 +84,10 @@ class SettingsRepository private constructor(context: Context) {
         const val BUTTON_QUALITY = "quality"
         const val BUTTON_AUDIO = "audio"
         const val BUTTON_SUBTITLES = "subtitles"
-        val HIDEABLE_BUTTONS = listOf(BUTTON_SPEED, BUTTON_RESIZE, BUTTON_PIP, BUTTON_QUALITY, BUTTON_AUDIO, BUTTON_SUBTITLES)
+        const val BUTTON_BACKGROUND = "background"
+        val HIDEABLE_BUTTONS = listOf(
+            BUTTON_SPEED, BUTTON_RESIZE, BUTTON_PIP, BUTTON_QUALITY, BUTTON_AUDIO, BUTTON_SUBTITLES, BUTTON_BACKGROUND
+        )
 
         // Прозрачность часов: -1 = часы выключены, 0..80 = прозрачность в %
         const val CLOCK_OFF = -1
@@ -356,6 +359,10 @@ class SettingsRepository private constructor(context: Context) {
     // Автоматический переход в PiP при сворачивании. По умолчанию выключен
     fun isAutoPipEnabled(): Boolean = prefs.getBoolean("auto_pip", false)
     fun setAutoPipEnabled(enabled: Boolean) = prefs.edit { putBoolean("auto_pip", enabled) }
+
+    // Телефоны: звук продолжается после ухода из приложения или выключения экрана
+    fun isBackgroundPlayEnabled(): Boolean = prefs.getBoolean("background_play", false)
+    fun setBackgroundPlayEnabled(enabled: Boolean) = prefs.edit { putBoolean("background_play", enabled) }
 
     // Приоритет встроенных декодеров (EXTENSION_RENDERER_MODE_*) отдельно для видео (AV1) и аудио (FFmpeg).
     // Пока не заданы, берут прежнюю общую настройку "decoder_priority", если ее меняли

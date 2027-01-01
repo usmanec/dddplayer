@@ -28,6 +28,7 @@
 | `gesture_volume_brightness` | true | Вертикальные свайпы: громкость справа, яркость слева |
 | `confirm_exit` | true | Выход по второму нажатию «Назад» в течение 2 с |
 | `auto_pip` | false | Авто-PiP при уходе с экрана |
+| `background_play` | false | Телефон: звук продолжается после сворачивания приложения и выключения экрана (см. `PlaybackService` в [ARCHITECTURE.md](ARCHITECTURE.md)) |
 | `live_mode_control` | false | Эфирный режим (см. [PLAYLISTS.md](PLAYLISTS.md)) |
 | `show_info_on_change` | false | Инфопанель при смене элемента плейлиста |
 | `show_playlist_index` | true | Номера в плейлисте |
