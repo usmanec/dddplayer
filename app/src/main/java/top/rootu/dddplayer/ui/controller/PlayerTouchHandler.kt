@@ -11,6 +11,10 @@ class PlayerTouchHandler(
     private val viewWidth: () -> Int,
     // Зоны системного жеста "Назад" слева и справа, px (0 - нет, например при навигации кнопками)
     private val backGestureEdges: () -> Pair<Int, Int> = { 0 to 0 },
+    // Высота области касаний (берется при каждом жесте)
+    private val viewHeight: () -> Int = { Int.MAX_VALUE },
+    // Верхняя и нижняя зоны свайпов системы (шторка, "Домой"), px
+    private val homeGestureEdges: () -> Pair<Int, Int> = { 0 to 0 },
     private val onSingleTap: () -> Unit,
     private val onDoubleTapSeek: (forward: Boolean) -> Unit,
     private val onVolumeChange: (deltaPercent: Float) -> Unit,
@@ -85,7 +89,7 @@ class PlayerTouchHandler(
                 } else {
                     // Вертикальный свайп
                     // Определяем сторону экрана (Лево/Право) по точке НАЧАЛА жеста (e1)
-                    if (!isVerticalGesturesEnabled()) {
+                    if (!isVerticalGesturesEnabled() || isNearTopOrBottom(e1.y)) {
                         ScrollMode.IGNORED
                     } else if (e1.x > viewWidth() / 2) {
                         ScrollMode.VOLUME
@@ -124,6 +128,12 @@ class PlayerTouchHandler(
     private fun isNearSideEdge(x: Float): Boolean {
         val (left, right) = backGestureEdges()
         return x < left || x > viewWidth() - right
+    }
+
+    /** Касание в верхней или нижней зоне системы: громкость и яркость оттуда не меняем. */
+    private fun isNearTopOrBottom(y: Float): Boolean {
+        val (top, bottom) = homeGestureEdges()
+        return y < top || y > viewHeight() - bottom
     }
 
     fun onActionUp() {

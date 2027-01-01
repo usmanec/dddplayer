@@ -198,9 +198,11 @@
     <string name="swipe_action_playlist">Вихід або Попер./Наст.</string>
     <string name="swipe_action_exit_next">Вихід або Наст.</string>
     <string name="pref_swipe_edge">Не починати свайп біля краю екрана</string>
-    <string name="pref_swipe_edge_desc">Горизонтальний свайп не починається в зоні системного жесту «Назад». Вимкніть, якщо свайп від краю не спрацьовує</string>
+    <string name="pref_swipe_edge_desc">Свайпи не починаються в зонах системних жестів: «Назад» з боків, «Додому» та шторка знизу і зверху. Вимкніть, якщо свайп від краю не спрацьовує</string>
     <string name="pref_back_button">Кнопка «Назад» на екрані</string>
     <string name="pref_back_button_desc">Стрілка в інфопанелі для виходу з плеєра (для сенсорних екранів)</string>
+    <string name="pref_nav_bar">Панель навігації разом з керуванням</string>
+    <string name="pref_nav_bar_desc">Телефони: системна панель навігації показується разом із панелями плеєра, а панелі стоять над нею. Застосовується при відкритті плеєра.</string>
     <string name="pref_control_buttons">Кнопки панелі керування</string>
     <string name="pref_control_buttons_desc">Сховайте кнопки, якими не користуєтеся. Аудіо, субтитри, швидкість і масштаб залишаться в бічному меню</string>
     <string name="pref_control_buttons_value">%1$d з %2$d</string>

@@ -836,6 +836,10 @@ class SettingsRepository private constructor(context: Context) {
     fun setSwipeEdgeExclusionEnabled(enabled: Boolean) = prefs.edit { putBoolean("swipe_edge_exclusion", enabled) }
     fun setBackButtonEnabled(enabled: Boolean) = prefs.edit { putBoolean("show_back_button", enabled) }
 
+    // Телефоны: панель навигации системы показывается вместе с панелями плеера
+    fun isNavBarWithControls(): Boolean = prefs.getBoolean("nav_bar_with_controls", false)
+    fun setNavBarWithControls(enabled: Boolean) = prefs.edit { putBoolean("nav_bar_with_controls", enabled) }
+
     // Скрытые пользователем кнопки нижней панели. Храним скрытые, чтобы новые кнопки по умолчанию были видны
     fun getHiddenControlButtons(): Set<String> =
         prefs.getStringSet("hidden_control_buttons", null)?.toSet() ?: emptySet()

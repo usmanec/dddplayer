@@ -205,9 +205,11 @@
     <string name="swipe_action_playlist">退出或上一个/下一个</string>
     <string name="swipe_action_exit_next">退出或下一个</string>
     <string name="pref_swipe_edge">忽略从屏幕边缘开始的滑动</string>
-    <string name="pref_swipe_edge_desc">水平滑动不会从系统返回手势区域开始。如果从边缘滑动无效，请关闭此项</string>
+    <string name="pref_swipe_edge_desc">滑动不会从系统手势区域开始：两侧的返回，底部的主屏幕和顶部的通知栏。如果从边缘滑动无效，请关闭此项</string>
     <string name="pref_back_button">屏幕返回按钮</string>
     <string name="pref_back_button_desc">在信息面板中显示退出播放器的箭头（适用于触摸屏）</string>
+    <string name="pref_nav_bar">控制栏显示时一并显示导航栏</string>
+    <string name="pref_nav_bar_desc">手机：显示播放器控制栏时同时显示系统导航栏，控制栏位于其上方。打开播放器时生效。</string>
     <string name="pref_control_buttons">控制栏按钮</string>
     <string name="pref_control_buttons_desc">隐藏不常用的按钮。音频、字幕、速度和缩放仍可在侧边菜单中找到</string>
     <string name="pref_control_buttons_value">%1$d / %2$d</string>

@@ -12,12 +12,14 @@ import android.view.ViewGroup
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.ProgressBar
-import android.widget.SeekBar
 import android.widget.TextView
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.toDrawable
 import androidx.core.graphics.toColorInt
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
+import androidx.core.view.updateLayoutParams
 import androidx.media3.common.PlaybackException
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.SubtitleView
@@ -36,6 +38,7 @@ import top.rootu.dddplayer.ui.PosterCard
 import top.rootu.dddplayer.ui.SubtitleStyleOptions
 import top.rootu.dddplayer.ui.adapter.OptionsAdapter
 import top.rootu.dddplayer.ui.adapter.PlaylistAdapter
+import top.rootu.dddplayer.ui.view.TouchSeekBar
 import top.rootu.dddplayer.ui.widget.CenterLayoutManager
 import top.rootu.dddplayer.ui.widget.OutlineTextView
 import top.rootu.dddplayer.viewmodel.SettingType
@@ -92,7 +95,7 @@ class PlayerUiController(private val rootView: View) {
     val ffwdButton: ImageButton = controlsView.findViewById(R.id.button_ffwd)
     val prevButton: ImageButton = controlsView.findViewById(R.id.button_prev)
     val nextButton: ImageButton = controlsView.findViewById(R.id.button_next)
-    val seekBar: SeekBar = controlsView.findViewById(R.id.seek_bar)
+    val seekBar: TouchSeekBar = controlsView.findViewById(R.id.seek_bar)
     val bufferingValueTextView: TextView = controlsView.findViewById(R.id.buffering_value)
     val timeCurrentTextView: TextView = controlsView.findViewById(R.id.time_current)
     val timeDurationTextView: TextView = controlsView.findViewById(R.id.time_duration)
@@ -669,6 +672,9 @@ class PlayerUiController(private val rootView: View) {
         aspectRatioFrame.translationY = (aspectRatioFrame.translationY + dy).coerceIn(-maxY, maxY)
     }
 
+    // Вызывается при показе и скрытии панелей (телефоны: вместе с ними показывается панель навигации)
+    var onControlsVisibilityChanged: ((Boolean) -> Unit)? = null
+
     fun showControls(focusOnSeekBar: Boolean = false) {
         if (inPictureInPicture) return
         controlsView.visibility = View.VISIBLE
@@ -676,6 +682,7 @@ class PlayerUiController(private val rootView: View) {
         updateClockVisibility() // Скрываем одиночные часы, т.к. показана панель
 
         if (focusOnSeekBar) seekBar.requestFocus() else playPauseButton.requestFocus()
+        onControlsVisibilityChanged?.invoke(true)
     }
 
     fun hideControls() {
@@ -685,6 +692,23 @@ class PlayerUiController(private val rootView: View) {
         updateClockVisibility() // Показываем одиночные часы, если они разрешены
 
         rootView.findViewById<View>(R.id.root_container).requestFocus()
+        onControlsVisibilityChanged?.invoke(false)
+    }
+
+    /** Держит панели над панелью навигации, которая показывается вместе с ними. */
+    fun avoidNavigationBar() {
+        listOf(controlsView, topInfoPanel).forEach { panel ->
+            val base = ViewGroup.MarginLayoutParams(panel.layoutParams as ViewGroup.MarginLayoutParams)
+            ViewCompat.setOnApplyWindowInsetsListener(panel) { v, insets ->
+                val bars = insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.navigationBars())
+                v.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+                    leftMargin = maxOf(base.leftMargin, bars.left)
+                    rightMargin = maxOf(base.rightMargin, bars.right)
+                    bottomMargin = maxOf(base.bottomMargin, bars.bottom)
+                }
+                insets
+            }
+        }
     }
 
     fun loadPoster(uri: android.net.Uri?, playlistIndex: Int, playlistSize: Int, showIndex: Boolean) {

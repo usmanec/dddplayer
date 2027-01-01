@@ -67,6 +67,7 @@ import top.rootu.dddplayer.ui.controller.PlayerTimerController
 import top.rootu.dddplayer.ui.controller.PlayerTouchHandler
 import top.rootu.dddplayer.ui.controller.PlayerUiController
 import top.rootu.dddplayer.utils.IntentUtils
+import top.rootu.dddplayer.utils.isTv
 import top.rootu.dddplayer.utils.afr.AfrFormatItem
 import top.rootu.dddplayer.utils.afr.AutoFrameRateHelper
 import top.rootu.dddplayer.utils.afr.DisplayHolder
@@ -209,6 +210,12 @@ class PlayerFragment : Fragment(), OnSurfaceReadyListener {
         hiddenControlButtons = settingsRepo.getHiddenControlButtons()
         ui.buttonBack.isVisible = settingsRepo.isBackButtonEnabled()
 
+        // Выключено по умолчанию; действует с открытия плеера
+        if (!requireContext().isTv() && settingsRepo.isNavBarWithControls()) {
+            ui.avoidNavigationBar()
+            ui.onControlsVisibilityChanged = { (activity as? PlayerActivity)?.showNavigationBar(it) }
+        }
+
         // === ИНИЦИАЛИЗАЦИЯ ЖЕСТОВ ===
         val touchArea = view.findViewById<View>(R.id.root_container)
 
@@ -222,6 +229,14 @@ class PlayerFragment : Fragment(), OnSurfaceReadyListener {
                     ViewCompat.getRootWindowInsets(touchArea)?.getInsets(WindowInsetsCompat.Type.systemGestures())
                 } else null
                 (insets?.left ?: 0) to (insets?.right ?: 0)
+            },
+            viewHeight = { touchArea.height },
+            // Верх и низ нужны системе: свайп оттуда открывает шторку или выходит из приложения (та же настройка, что и у края)
+            homeGestureEdges = {
+                val insets = ViewCompat.getRootWindowInsets(touchArea)
+                    ?.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.systemGestures())
+                val min = (32 * resources.displayMetrics.density).roundToInt()
+                if (swipeEdgeExclusion) maxOf(insets?.top ?: 0, min) to maxOf(insets?.bottom ?: 0, min) else 0 to 0
             },
             onSingleTap = {
                 // Логика одиночного тапа (показать/скрыть контролы)
@@ -701,6 +716,7 @@ class PlayerFragment : Fragment(), OnSurfaceReadyListener {
         ui.buttonQuality.setOnClickListener { showQualityPopup() }
 
         // SeekBar
+        ui.seekBar.onIdleTouch = { if (it) timerController.stopControlsTimer() else timerController.resetControlsTimer() }
         ui.seekBar.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
                 if (fromUser) {
@@ -718,8 +734,13 @@ class PlayerFragment : Fragment(), OnSurfaceReadyListener {
                 timerController.stopControlsTimer()
             }
             override fun onStopTrackingTouch(seekBar: android.widget.SeekBar?) {
-                seekBar?.progress?.let { viewModel.seekTo(it.toLong()) }
+                if (!ui.seekBar.isCancelled) seekBar?.progress?.let { viewModel.seekTo(it.toLong()) }
                 viewModel.isUserInteracting = false
+                // Жест забрала система: на паузе полосу на место больше никто не вернет
+                if (ui.seekBar.isCancelled) viewModel.player?.currentPosition?.let {
+                    ui.seekBar.progress = it.toInt()
+                    updateTimeLabelsUI(it)
+                }
                 timerController.resetControlsTimer()
             }
         })

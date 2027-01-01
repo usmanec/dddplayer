@@ -376,6 +376,7 @@ class SettingsRepositoryTest {
         val repo = repo()
         assertTrue(repo.getHiddenControlButtons().isEmpty())
         assertFalse(repo.isBackButtonEnabled())
+        assertFalse(repo.isNavBarWithControls())
         assertEquals(SettingsRepository.SWIPE_PLAYLIST, repo.getHorizontalSwipeAction())
 
         repo.setHiddenControlButtons(setOf(SettingsRepository.BUTTON_SPEED, SettingsRepository.BUTTON_RESIZE))
