@@ -23,6 +23,7 @@
 | `horizontal_swipe_action` | 2 | Горизонтальный свайп (телефон): 0 — нет, 1 — перемотка, 2 — выход или Пред/След, 3 — вправо выход, влево След. Свайп не начинается в зоне системного жеста «Назад» (реальные отступы systemGestures; при кнопках навигации их нет), если включен `swipe_edge_exclusion` |
 | `swipe_edge_exclusion` | true | Не начинать горизонтальный свайп в зоне системного жеста «Назад». Выключается, если свайп от края не срабатывает |
 | `show_back_button` | false | Стрелка выхода в инфопанели (сенсорные экраны, без фокуса с пульта) |
+| `controls_background` | true | Фон верхней и нижней панелей; выкл - только градиенты у краев экрана (`PlayerUiController.setPanelsBackground`) |
 | `hidden_control_buttons` | пусто | Скрытые кнопки нижней панели (`speed`, `resize`, `pip`, `quality`, `audio`, `subtitles`). Хранятся скрытые, чтобы новые кнопки были видны |
 | `sub_font`, `sub_size`, `sub_text_color`, `sub_bg_color`, `sub_edge_type`, `sub_edge_color`, `sub_bottom`, `sub_embedded` | как у стандартного `SubtitleView` | Стиль субтитров (`SubtitleStyle`, экран `SubtitleStyleActivity`, применение `SubtitleStyleOptions.apply`) |
 | `gesture_volume_brightness` | true | Вертикальные свайпы: громкость справа, яркость слева |

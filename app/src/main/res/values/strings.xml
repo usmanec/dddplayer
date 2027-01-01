@@ -222,6 +222,8 @@
     <string name="pref_swipe_edge_desc">A horizontal swipe does not start in the system Back gesture zone. Turn off if swipes from the edge do not work</string>
     <string name="pref_back_button">Back button on screen</string>
     <string name="pref_back_button_desc">Arrow in the info panel to close the player (for touch screens)</string>
+    <string name="pref_controls_background">Panel background</string>
+    <string name="pref_controls_background_desc">When off, the title, seek bar and buttons are shown over the video with only a soft shade at the edges of the screen</string>
     <string name="pref_control_buttons">Control bar buttons</string>
     <string name="pref_control_buttons_desc">Hide buttons you do not use. Audio, subtitles, speed and zoom stay in the side menu</string>
     <string name="pref_control_buttons_value">%1$d of %2$d</string>

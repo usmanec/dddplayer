@@ -414,4 +414,12 @@ class SettingsRepositoryTest {
         // Плеер перечитает калибровку
         assertTrue(repo.getCalibrationVersion() > calibrationVersion)
     }
+
+    @Test
+    fun `controls background is on by default`() {
+        val repo = repo()
+        assertTrue(repo.isControlsBackgroundEnabled())
+        repo.setControlsBackgroundEnabled(false)
+        assertFalse(repo.isControlsBackgroundEnabled())
+    }
 }
