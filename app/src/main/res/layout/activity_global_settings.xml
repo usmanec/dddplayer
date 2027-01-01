@@ -272,6 +272,15 @@
                     <androidx.appcompat.widget.SwitchCompat android:id="@+id/switch_track_change_info" android:layout_width="wrap_content" android:layout_height="wrap_content" android:clickable="false" android:focusable="false" />
                 </LinearLayout>
 
+                <!-- Фон верхней и нижней панелей -->
+                <LinearLayout android:id="@+id/item_controls_background" style="@style/SettingsItemContainer">
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:duplicateParentState="true">
+                        <TextView style="@style/SettingsItemTitle" android:text="@string/pref_controls_background" />
+                        <TextView style="@style/SettingsItemDesc" android:text="@string/pref_controls_background_desc" />
+                    </LinearLayout>
+                    <androidx.appcompat.widget.SwitchCompat android:id="@+id/switch_controls_background" android:layout_width="wrap_content" android:layout_height="wrap_content" android:clickable="false" android:focusable="false" />
+                </LinearLayout>
+
                 <!-- Видимые кнопки нижней панели -->
                 <LinearLayout android:id="@+id/item_control_buttons" style="@style/SettingsItemContainer">
                     <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:duplicateParentState="true">
